@@ -1,0 +1,25 @@
+# Copy to config/user.local.yml. This file is user-owned and gitignored.
+# Leave all secrets and account values empty until explicitly configured.
+
+office:
+  display_name: ""
+  timezone: ""
+
+boss:
+  name: ""
+  handle: ""
+
+coordinator:
+  name: "BB-9"
+  handle: ""
+
+infrastructure:
+  oracle_host: ""
+  tailscale_network: ""
+
+accounts:
+  github: ""
+
+secrets:
+  github_token: ""
+  api_key: ""

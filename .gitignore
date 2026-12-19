@@ -1,0 +1,26 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+config/user.local.yml
+config/local/
+secrets/
+credentials/
+
+# User-owned state
+user/
+state/
+employees/active/
+
+# Local tooling
+.DS_Store
+*.log
+.vscode/
+.idea/
+
+# Runtime artifacts
+__pycache__/
+*.py[cod]
+node_modules/
+dist/
+build/
