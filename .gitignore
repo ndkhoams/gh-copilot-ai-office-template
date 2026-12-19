@@ -1,26 +1,8 @@
-# Local configuration and secrets
+# Vung cua nguoi dung: khong bao gio commit, khong bao gio bi update ghi de
+local/
 .env
-.env.*
-!.env.example
-config/user.local.yml
-config/local/
-secrets/
-credentials/
-
-# User-owned state
-user/
-state/
-employees/active/
-
-# Local tooling
-.DS_Store
-*.log
-.vscode/
-.idea/
-
-# Runtime artifacts
+data/
+work/
+*.sqlite3
 __pycache__/
-*.py[cod]
-node_modules/
-dist/
-build/
+.template-backup/

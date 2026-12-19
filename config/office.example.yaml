@@ -1,0 +1,12 @@
+# Ban mau: chep gia tri that vao local/config/office.yaml
+office_name: "<TEN_VAN_PHONG>"
+template_version: "v0.2.0"   # tag template ban dang dung
+server:
+  host: "<TAILSCALE_IP>"     # dia chi trong tailnet, khong dung IP cong cong
+  port: 5050
+  data_dir: "data/"          # vung nguoi dung, update khong cham
+watch:
+  longpoll_timeout_s: 45
+  fallback_sweep_min: 5
+  heartbeat_min: 12
+  unclaimed_alert_min: 3

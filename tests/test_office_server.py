@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Test chấp nhận (mục 10 thiết kế): vòng đời việc, chống ghi đè, long-poll.
+
+Chạy: python3 -m unittest discover -s tests -v
+"""
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "server"))
+import office_server  # noqa: E402
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.server = office_server.make_server(
+            "127.0.0.1", 0, Path(cls.tmp.name) / "data", ["LEAD-01"])
+        cls.port = cls.server.server_address[1]
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.tmp.cleanup()
+
+    def call(self, method, path, body=None, headers=None, raw=False):
+        data = None
+        hdrs = dict(headers or {})
+        if body is not None:
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            hdrs.setdefault("Content-Type", "application/json")
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}{path}", data=data, headers=hdrs,
+            method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                payload = resp.read()
+                return resp.status, payload if raw else json.loads(payload or b"{}")
+        except urllib.error.HTTPError as e:
+            payload = e.read()
+            return e.code, payload if raw else json.loads(payload or b"{}")
+
+    def test_01_health_register_heartbeat(self):
+        code, body = self.call("GET", "/api/health")
+        self.assertEqual((code, body["ok"]), (200, True))
+        for name, kind in [("LEAD-01", "generic-cli"), ("BUILD-01", "generic-cli")]:
+            code, _ = self.call("POST", "/api/agents/register",
+                                {"name": name, "kind": kind})
+            self.assertEqual(code, 200)
+        code, _ = self.call("POST", "/api/agents/heartbeat",
+                            {"name": "BUILD-01", "status": "online",
+                             "note": "sẵn sàng", "quota": "còn 90%"})
+        self.assertEqual(code, 200)
+        code, body = self.call("GET", "/api/agents")
+        self.assertEqual({a["name"] for a in body["agents"]},
+                         {"LEAD-01", "BUILD-01"})
+
+    def test_02_task_lifecycle_and_permissions(self):
+        code, body = self.call("POST", "/api/tasks",
+                               {"title": "Việc thử", "detail": "chi tiết",
+                                "assignee": "BUILD-01", "created_by": "LEAD-01"})
+        self.assertEqual(code, 201)
+        tid = body["id"]
+        # Claim sai người bị từ chối.
+        code, _ = self.call("POST", f"/api/tasks/{tid}/claim", {"agent": "REVIEW-01"})
+        self.assertEqual(code, 403)
+        code, body = self.call("POST", f"/api/tasks/{tid}/claim", {"agent": "BUILD-01"})
+        self.assertEqual((code, body["status"]), (200, "doing"))
+        # Nhân viên tự đóng done bị từ chối; báo review thì được.
+        code, _ = self.call("POST", f"/api/tasks/{tid}/report",
+                            {"agent": "BUILD-01", "status": "done", "result": "xong"})
+        self.assertEqual(code, 403)
+        code, body = self.call("POST", f"/api/tasks/{tid}/report",
+                               {"agent": "BUILD-01", "status": "review",
+                                "result": "bằng chứng: test PASS"})
+        self.assertEqual((code, body["status"]), (200, "review"))
+        # LEAD duyệt đóng.
+        code, body = self.call("POST", f"/api/tasks/{tid}/report",
+                               {"agent": "LEAD-01", "status": "done",
+                                "result": "đã kiểm chứng"})
+        self.assertEqual((code, body["status"]), (200, "done"))
+        code, body = self.call("GET", "/api/tasks?status=done")
+        self.assertIn(tid, [t["id"] for t in body["tasks"]])
+
+    def test_03_context_and_files(self):
+        code, _ = self.call("PUT", "/api/context/quy-tac",
+                            {"title": "Quy tắc", "body": "nội dung",
+                             "agent": "LEAD-01"})
+        self.assertEqual(code, 200)
+        code, body = self.call("GET", "/api/context/quy-tac")
+        self.assertEqual(body["body"], "nội dung")
+        code, body = self.call("PUT", "/api/files/work/BUILD-01/ket-qua.md",
+                               b"ket qua", headers={"X-Agent": "BUILD-01"})
+        self.assertEqual((code, body["size"]), (200, 7))
+        code, payload = self.call("GET", "/api/files/work/BUILD-01/ket-qua.md",
+                                  raw=True)
+        self.assertEqual(payload, b"ket qua")
+        # Chặn thoát khỏi kho file.
+        code, _ = self.call("PUT", "/api/files/../thoat.txt", b"x",
+                            headers={"X-Agent": "BUILD-01"})
+        self.assertIn(code, (400, 404))
+
+    def test_04_long_poll_wakes_on_new_task(self):
+        code, body = self.call("GET", "/api/events?since=0&timeout=0&agent=BUILD-01")
+        since = body["last_id"]
+        result = {}
+
+        def poll():
+            start = time.monotonic()
+            code, body = self.call(
+                "GET", f"/api/events?since={since}&timeout=10&agent=BUILD-01")
+            result.update(code=code, body=body, elapsed=time.monotonic() - start)
+
+        thread = threading.Thread(target=poll)
+        thread.start()
+        time.sleep(0.5)
+        self.call("POST", "/api/tasks",
+                  {"title": "Việc đánh thức", "assignee": "BUILD-01",
+                   "created_by": "LEAD-01"})
+        thread.join(timeout=10)
+        self.assertEqual(result["code"], 200)
+        self.assertLess(result["elapsed"], 5)
+        self.assertTrue(any(e["type"] == "task_created"
+                            for e in result["body"]["events"]))
+
+
+class UpdateTemplateTest(unittest.TestCase):
+    """Update không ghi đè vùng người dùng, kể cả manifest bị chèn vùng cấm."""
+
+    def _copy_template(self, dst):
+        shutil.copytree(ROOT, dst, ignore=shutil.ignore_patterns(
+            ".git", "data", "local", ".env", ".template-backup", "__pycache__"))
+
+    def test_update_preserves_user_zone_and_rejects_hand_edit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            user, source = Path(tmp) / "user", Path(tmp) / "source"
+            self._copy_template(user)
+            self._copy_template(source)
+            # Người dùng có quy tắc riêng + .env thật.
+            (user / "local" / "rules").mkdir(parents=True)
+            (user / "local" / "rules" / "user-rules.md").write_text(
+                "quy tắc riêng KHÔNG ĐƯỢC ĐÈ\n", encoding="utf-8")
+            (user / ".env").write_text("OFFICE_HOST=gia-tri-that\n", encoding="utf-8")
+            before = {p: hashlib.sha256((user / p).read_bytes()).hexdigest()
+                      for p in ("local/rules/user-rules.md", ".env")}
+            # Bản template mới: sửa core + manifest bị chèn vùng cấm.
+            (source / "core" / "rules" / "10-workflow.md").write_text(
+                "# Quy trình bản mới\n", encoding="utf-8")
+            manifest = json.loads((source / "template-manifest.json").read_text())
+            manifest["template_owned"] += ["local", ".env"]
+            (source / "template-manifest.json").write_text(json.dumps(manifest))
+            run = subprocess.run(
+                ["bash", "scripts/update-template.sh", "--source", str(source)],
+                cwd=user, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("BỎ QUA (vùng cấm)", run.stdout)
+            after = {p: hashlib.sha256((user / p).read_bytes()).hexdigest()
+                     for p in before}
+            self.assertEqual(before, after)
+            self.assertEqual(
+                (user / "core" / "rules" / "10-workflow.md").read_text(
+                    encoding="utf-8"), "# Quy trình bản mới\n")
+            # Sửa tay file vùng template -> update lần sau phải dừng, không đè.
+            (user / "core" / "rules" / "00-mandatory.md").write_text(
+                "sửa tay\n", encoding="utf-8")
+            run = subprocess.run(
+                ["bash", "scripts/update-template.sh", "--source", str(source)],
+                cwd=user, capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("bị sửa tay", run.stdout + run.stderr)
+
+
+class NoSecretsTest(unittest.TestCase):
+    def test_check_no_secrets_clean(self):
+        run = subprocess.run(["bash", "scripts/check-no-secrets.sh"], cwd=ROOT,
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

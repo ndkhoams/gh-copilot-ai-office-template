@@ -1,0 +1,18 @@
+# Ban mau nhan vien. ID dang mau, doi tu do.
+# Ban that dat o local/config/agents.yaml
+agents:
+  - id: LEAD-01
+    role: lead        # dieu phoi, duyet cuoi
+    kind: generic-cli # claude | codex | copilot | gemini | generic-cli | human
+  - id: PLAN-01
+    role: planner
+    kind: generic-cli
+  - id: BUILD-01
+    role: builder
+    kind: generic-cli
+  - id: REVIEW-01
+    role: reviewer
+    kind: generic-cli
+  # - id: OPS-01      # tuy chon: GitHub/CI/ha tang
+  #   role: ops
+  #   kind: generic-cli

@@ -1,52 +1,35 @@
-# AI Office GitHub Template
+# AI Office Template
 
-A universal, reusable template for teams that operate an AI employee office. It is infrastructure-agnostic, contains no personal data, and keeps user-specific rules isolated from template updates.
+Template dựng một "văn phòng AI": nhiều nhân viên AI (khác hãng/model) làm
+chung trên một bảng việc, một kho file và một bộ quy tắc, chạy trên máy chủ
+Oracle Cloud và chỉ truy cập qua Tailscale.
 
-## Purpose
+## Bắt đầu nhanh
 
-- Start a new AI office with one repository.
-- Keep employee names and identities as placeholders.
-- Separate mandatory template rules from user-owned overrides.
-- Support Oracle host and Tailscale network setup.
-- Leave credentials, tokens, keys, and accounts empty until setup.
-- Keep future template updates safe for existing installations.
+1. Dùng repo này làm template (GitHub: **Use this template**) hoặc clone về.
+2. Chép bản mẫu thành bản thật của bạn (chỉ làm một lần):
+   `cp -r local.example local && cp .env.example .env`
+3. Điền `.env` và `local/` theo văn phòng của bạn. **Không** sửa file trong
+   `core/`, `docs/`, `scripts/`, `server/` — đó là vùng của template.
+4. Dựng máy chủ theo `docs/setup-oracle-tailscale.md`. Chạy thử ngay tại
+   máy này (chỉ nghe localhost): `python3 server/office_server.py`, rồi
+   `curl http://127.0.0.1:5050/api/health`. Trên Oracle VM dùng
+   `docker compose up -d` (cổng chỉ mở trên địa chỉ Tailscale trong `.env`).
+5. Thêm nhân viên theo `docs/onboarding-agent.md`.
+6. Kiểm chứng template: `python3 -m unittest discover -s tests -v`.
 
-## Quick start
+## Cập nhật tính năng mới
 
-1. Use this repository as a GitHub Template or copy its contents.
-2. Run `./scripts/bootstrap.sh`.
-3. Copy `config/user.example.yml` to `config/user.local.yml`.
-4. Fill only user-owned values in `config/user.local.yml`.
-5. Review `config/office.template.yml` and do not add secrets there.
-6. Read `docs/setup.md` and configure the Oracle host and Tailscale network.
-7. Run `./scripts/validate-template.sh`.
+Xem `docs/update.md`. Tóm tắt: `scripts/update-template.sh --to vX.Y.Z`
+chỉ cập nhật vùng template; `local/`, `.env`, `data/`, `work/` của bạn
+không bao giờ bị chạm tới.
 
-## Repository layout
+## Ba vùng sở hữu file
 
-- `AGENTS.md` - mandatory shared office rules.
-- `.github/copilot-instructions.md` - baseline repository instructions for Copilot.
-- `config/office.template.yml` - universal, non-secret template configuration.
-- `config/user.example.yml` - example local user configuration.
-- `employees/employee-profile.template.md` - example employee identity.
-- `docs/update-policy.md` - merge and upgrade rules.
-- `docs/setup.md` - first-time setup.
-- `docs/review-and-quota.md` - review and quota reporting rules.
-- `scripts/bootstrap.sh` - initialize a local office checkout.
-- `scripts/validate-template.sh` - validate required files and placeholder-safe content.
+| Vùng | Đường dẫn | Update có ghi đè? |
+|---|---|---|
+| Template | `core/ docs/ scripts/ server/ tests/` | Có |
+| Bản mẫu | `.env.example config/*.example.yaml local.example/` | Chỉ cập nhật bản mẫu |
+| Của bạn | `local/ .env data/ work/` | Không bao giờ |
 
-## Non-negotiable separation
-
-Template updates may modify shared files, but must not overwrite:
-
-- `config/user.local.yml`
-- `.env*`
-- `user/`
-- `employees/active/`
-- `secrets/`
-- `state/`
-
-See `docs/update-policy.md` before merging upstream changes.
-
-## Status
-
-The template is ready for local setup. Accounts, API keys, tokens, Oracle host values, Tailscale values, and employee assignments are intentionally blank.
+Chi tiết khai báo trong `template-manifest.json`.

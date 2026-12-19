@@ -1,0 +1,16 @@
+# Chạy office-server trên Oracle VM. Cổng chỉ publish trên địa chỉ trong
+# OFFICE_HOST của .env (địa chỉ Tailscale của VM, hoặc 127.0.0.1) —
+# không bao giờ publish ra internet công cộng.
+services:
+  office:
+    build: ./server
+    restart: unless-stopped
+    environment:
+      OFFICE_HOST: "0.0.0.0"        # trong container; host chặn ở port mapping
+      OFFICE_PORT: "5050"
+      OFFICE_DATA_DIR: "/data"
+      OFFICE_LEAD_IDS: "${OFFICE_LEAD_IDS:-LEAD-01}"
+    ports:
+      - "${OFFICE_HOST:-127.0.0.1}:${OFFICE_PORT:-5050}:5050"
+    volumes:
+      - ./data:/data
