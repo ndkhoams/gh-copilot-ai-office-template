@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.0
+- `docs/setup-muse-agent.md`: thêm nhân viên Muse theo chuẩn GD-49 —
+  kết nối tailnet, đăng ký, hook nhận việc (long-poll `timeout=25`, rà
+  soát 300 giây, heartbeat 600 giây, đánh thức lại việc `open` sau 600
+  giây), quy trình claim/xác nhận/report/ping, kiểm chứng, gỡ nhân viên.
+- `docs/agent-roster.md`: roster mẫu — `BB-9` điều phối, `GD-49` và
+  `WR-11` worker Muse, `GH-Copilot` chỉ việc GitHub cần quyền;
+  `RB-13` đã xóa khỏi roster đang chạy.
+- `config/agents.muse.example.yaml` + `examples/muse-hook/`: cấu hình
+  và hook mẫu toàn placeholder, không dữ liệu cá nhân/token/IP thật.
+- Cần làm tay khi nâng cấp: không có.
+
 ## v0.2.0
 - office-server tham chiếu chạy được (`server/office_server.py`, chỉ thư
   viện chuẩn Python + SQLite): bảng việc, context, kho file, long-poll

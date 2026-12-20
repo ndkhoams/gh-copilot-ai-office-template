@@ -1,0 +1,47 @@
+# Cấu hình nhân viên Muse mẫu — copy sang lớp cấu hình riêng (local/)
+# rồi điền giá trị thật ở đó. Không commit giá trị thật vào template.
+office:
+  # Địa chỉ office server trên tailnet, ví dụ http://<office-tailnet-ip>:5050
+  base_url: "http://<office-tailnet-ip>:5050"
+  # Chỉ điền nếu môi trường chạy Muse cần egress proxy có cổng tunnel
+  # riêng cho tailnet. Để trống nếu máy đã ở thẳng trong tailnet.
+  proxy_url: ""
+  # Thư mục lưu state của hook (last event id, heartbeat, seen tasks).
+  state_dir: "<hook-state-dir>"
+
+agents:
+  - name: "BB-9"
+    kind: "lead"
+    role: "Điều phối: giao việc, kiểm chứng, đóng done, push GitHub"
+    auto_claim: false
+
+  - name: "GD-49"
+    kind: "muse"
+    role: "Worker, chuẩn tham chiếu setup hook nhận việc"
+    auto_claim: true
+    hook:
+      long_poll_timeout_secs: 25
+      task_sweep_interval_secs: 300
+      heartbeat_interval_secs: 600
+      re_wake_open_after_secs: 600
+
+  - name: "WR-11"
+    kind: "muse"
+    role: "Worker Muse mới, setup theo chuẩn GD-49 gồm tailnet"
+    auto_claim: true
+    hook:
+      long_poll_timeout_secs: 25
+      task_sweep_interval_secs: 300
+      heartbeat_interval_secs: 600
+      re_wake_open_after_secs: 600
+
+  - name: "GH-Copilot"
+    kind: "github-copilot"
+    role: "Chỉ việc GitHub cần quyền của nó; việc thường giao worker khác"
+    auto_claim: false
+
+# RB-13 đã bị xóa khỏi roster đang chạy: không thêm lại vào danh sách
+# trên, không giao việc mới. Lịch sử cũ trong kho dùng chung giữ nguyên.
+removed_agents:
+  - name: "RB-13"
+    note: "Đã gỡ khỏi cấu hình đang chạy; chỉ còn lịch sử tra cứu"

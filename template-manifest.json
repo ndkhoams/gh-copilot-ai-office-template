@@ -1,6 +1,6 @@
 {
   "template": "ai-office-template",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "template_owned": [
     "core",
     "docs",
@@ -15,13 +15,15 @@
     "CHANGELOG.md",
     "docker-compose.yml",
     "template-manifest.json",
-    ".gitignore"
+    ".gitignore",
+    "examples"
   ],
   "seed_example": [
     ".env.example",
     "config/office.example.yaml",
     "config/agents.example.yaml",
-    "local.example"
+    "local.example",
+    "config/agents.muse.example.yaml"
   ],
   "user_owned_never_touch": [
     "local",
@@ -38,20 +40,24 @@
     ".github/copilot-instructions.md": "7687fad6dae4ef10a920fd059441c134e71cd9f3713e6e85d4ea772741dfbf84",
     ".gitignore": "393459099f754e32dd10b4f3ab75ca44c53a56c85f7a2479ad0b593c82f330e6",
     "AGENTS.md": "042407d7dd46ebf3f2048f92e024c983b854c5535c9ff9be8d8b958d4b4a93e1",
-    "CHANGELOG.md": "496021085cc323437c1e23800a56fffa695325a8ec7cf0956469c6ddf7bb2ba8",
+    "CHANGELOG.md": "bd6427f865b833aabf3e5e00f83ec3c89d5d971f2e0bd18aff6afb3cdbfbe27f",
     "LICENSE": "1126322e2cc8d165adc4c792eeb195717de2bcc7b39be1ce77959d78e87ef685",
     "README.md": "da4d783ffcdf758e2fd3615264b0ed7b03b8b27b04c020d94cb64b53e6189b5e",
-    "VERSION": "1f930dd1f133c1f97a94fe3acb8db34372cf4c01ffdb2b3ff4ca72f9494121e9",
+    "VERSION": "d915cc95d6ca8f47ae297713ed46d4e5c5d99ddd29fc3c61e263bdf305f2b5b0",
     "core/prompts/lead.md": "27482289f38973550da837bb41daa62ac95fe7eacd74709ff06d8621d0b00022",
     "core/prompts/reviewer.md": "1a0a337740f62a87788b7c7191618e4409477ba8396db48418d0b14062c6c77c",
     "core/prompts/worker.md": "0268d2661f72662504b446f4cbee1dfd885da0d6bfbf04c223dbbff710106f5e",
     "core/rules/00-mandatory.md": "55fa1c20b8d18c03aa0cfbc3737846e710c13700274763b7fe5b784141fc9225",
     "core/rules/10-workflow.md": "4da6cce04c63c94dcc7e6d56b7c0e105c41284396198ccec9803a9a24c6578d6",
     "docker-compose.yml": "7e97ebef8a9436a1ae619babc0b13333ebaa6f9b34ada47e998a29c40a7adf28",
+    "docs/agent-roster.md": "163e9a1ac8821e406790ac1a5c668745b0f533fea4fb2ac62d7351a77d060b59",
     "docs/onboarding-agent.md": "ea8107dd2dfe0d920d8b359b25d39df5753fcd6b41dbd5063a0b1e267bbe0b7b",
     "docs/security.md": "25406a54563a19e7c9723057150257b50d3886f2fd73fc9d8ae03241a9cbd7a0",
+    "docs/setup-muse-agent.md": "78f9133691843e790568cee103d6d1d1a1189311b60000107e69aaa62b92274b",
     "docs/setup-oracle-tailscale.md": "c859b4cf86655a5f8c64a3510cf2b367eaddbbe73bf8bcbe86ddad228eb30880",
     "docs/update.md": "43d4028c65343a6c50a3dceca9c5a13675b7718645258df561e051acb99d1e03",
+    "examples/muse-hook/ai-office-poll.example.sh": "a48cdce7e41ef196ddf36c8f47606411de02153d8e0e3244ccf93e7e289d5632",
+    "examples/muse-hook/hook-definition.example.json": "8a3473addfd42a15c853a0a04181929d6d88d3a87a0ce45c7c024df9d14baa8e",
     "scripts/check-no-secrets.sh": "bb830d6f1c50bfb5b53ce5e6b7d3aa042cc5dff1f7991dc7da1676a1bbd9c7c6",
     "scripts/refresh-manifest.py": "e1d7f6c9d37ba5f86bf9626aafddbf0186a9c4eb769817c901f5f2e806f49669",
     "scripts/update-template.sh": "0fba54cb80376e94dc8a48ede2a7eb4fd0a2fe3d10f809277b7cf1fa208243ec",
