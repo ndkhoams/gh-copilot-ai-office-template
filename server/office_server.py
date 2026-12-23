@@ -24,8 +24,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{1,31}$")
-TASK_STATUSES = ("open", "doing", "review", "blocked", "done")
-REPORT_STATUSES = ("review", "blocked", "done")
+TASK_STATUSES = ("open", "doing", "review", "blocked", "done", "cancelled")
+REPORT_STATUSES = ("review", "blocked", "done", "cancelled")
 
 
 def now_iso():
@@ -53,8 +53,8 @@ class Office:
               id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
               detail TEXT NOT NULL DEFAULT '', assignee TEXT NOT NULL DEFAULT '',
               created_by TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
-              result TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
-              updated_at TEXT NOT NULL);
+              result TEXT NOT NULL DEFAULT '', job TEXT NOT NULL DEFAULT '',
+              created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS context(
               key TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
               body TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '',
@@ -64,6 +64,11 @@ class Office:
               task_id INTEGER, agent TEXT NOT NULL DEFAULT '',
               detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
             """)
+            # migration idempotent cho DB cũ (chỉ thêm cột, không đổi dữ liệu)
+            cols = {r[1] for r in self.db.execute("PRAGMA table_info(tasks)")}
+            if "job" not in cols:
+                self.db.execute(
+                    "ALTER TABLE tasks ADD COLUMN job TEXT NOT NULL DEFAULT ''")
 
     def _event(self, type_, task_id=None, agent="", detail=""):
         self.db.execute(
@@ -102,28 +107,33 @@ class Office:
         return {"agents": [dict(r) for r in rows]}
 
     # ---- tasks ----
-    def create_task(self, title, detail, assignee, created_by):
+    def create_task(self, title, detail, assignee, created_by, job=""):
         if not (title or "").strip():
             raise ApiError(400, "thiếu title")
         with self.lock, self.db:
             cur = self.db.execute(
-                "INSERT INTO tasks(title,detail,assignee,created_by,created_at,updated_at) "
-                "VALUES(?,?,?,?,?,?)",
+                "INSERT INTO tasks(title,detail,assignee,created_by,job,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?)",
                 (title, detail or "", assignee or "", created_by or "",
-                 now_iso(), now_iso()))
+                 job or "", now_iso(), now_iso()))
             task_id = cur.lastrowid
             self._event("task_created", task_id, created_by or "", title)
         return {"ok": True, "id": task_id, "status": "open"}
 
-    def list_tasks(self, status=None):
+    def list_tasks(self, status=None, job=None):
+        if status and status not in TASK_STATUSES:
+            raise ApiError(400, f"status phải thuộc {TASK_STATUSES}")
+        clauses, params = [], []
+        if status:
+            clauses.append("status=?")
+            params.append(status)
+        if job:
+            clauses.append("job=?")
+            params.append(job)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         with self.lock:
-            if status:
-                if status not in TASK_STATUSES:
-                    raise ApiError(400, f"status phải thuộc {TASK_STATUSES}")
-                rows = self.db.execute(
-                    "SELECT * FROM tasks WHERE status=? ORDER BY id", (status,)).fetchall()
-            else:
-                rows = self.db.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+            rows = self.db.execute(
+                f"SELECT * FROM tasks{where} ORDER BY id", params).fetchall()
         return {"tasks": [dict(r) for r in rows]}
 
     def _task(self, task_id):
@@ -150,10 +160,10 @@ class Office:
             raise ApiError(400, f"status báo cáo phải thuộc {REPORT_STATUSES}")
         with self.lock, self.db:
             task = self._task(task_id)
-            if status == "done" and agent not in self.lead_ids:
-                raise ApiError(403, "chỉ điều phối (LEAD) mới đóng done; "
+            if status in ("done", "cancelled") and agent not in self.lead_ids:
+                raise ApiError(403, "chỉ điều phối (LEAD) mới đóng done/hủy việc; "
                                     "nhân viên báo review chờ duyệt")
-            if status != "done" and task["assignee"] != agent:
+            if status not in ("done", "cancelled") and task["assignee"] != agent:
                 raise ApiError(403, f"việc #{task_id} giao cho {task['assignee']}, "
                                     f"không phải {agent}")
             self.db.execute(
@@ -294,12 +304,13 @@ def make_handler(office):
                 if method == "GET" and path == "/api/agents":
                     return self._send(200, office.list_agents())
                 if method == "GET" and path == "/api/tasks":
-                    return self._send(200, office.list_tasks(query.get("status")))
+                    return self._send(200, office.list_tasks(
+                        query.get("status"), query.get("job")))
                 if method == "POST" and path == "/api/tasks":
                     b = self._json_body()
                     return self._send(201, office.create_task(
                         b.get("title"), b.get("detail"), b.get("assignee"),
-                        b.get("created_by")))
+                        b.get("created_by"), b.get("job")))
                 m = re.match(r"^/api/tasks/(\d+)/(claim|report)$", path)
                 if method == "POST" and m:
                     b = self._json_body()

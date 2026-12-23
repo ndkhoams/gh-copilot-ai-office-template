@@ -95,6 +95,31 @@ class ServerTest(unittest.TestCase):
         code, body = self.call("GET", "/api/tasks?status=done")
         self.assertIn(tid, [t["id"] for t in body["tasks"]])
 
+    def test_02b_job_grouping_and_cancel(self):
+        # Việc thuộc cùng một job (chuỗi Người giao -> Người làm -> Check).
+        ids = []
+        for title, assignee in [("Viết SPEC", "ARCH-01"),
+                                ("Thi công", "BUILD-01"),
+                                ("Review độc lập", "REVIEW-01")]:
+            code, body = self.call("POST", "/api/tasks",
+                                   {"title": title, "assignee": assignee,
+                                    "created_by": "LEAD-01", "job": "job-mau"})
+            self.assertEqual(code, 201)
+            ids.append(body["id"])
+        code, body = self.call("GET", "/api/tasks?job=job-mau")
+        self.assertEqual([t["id"] for t in body["tasks"]], ids)
+        # Chuyển người làm: LEAD hủy việc cũ, nhân viên không tự hủy được.
+        code, _ = self.call("POST", f"/api/tasks/{ids[1]}/report",
+                            {"agent": "BUILD-01", "status": "cancelled",
+                             "result": "tự hủy"})
+        self.assertEqual(code, 403)
+        code, body = self.call("POST", f"/api/tasks/{ids[1]}/report",
+                               {"agent": "LEAD-01", "status": "cancelled",
+                                "result": "chuyển người, tránh trùng task"})
+        self.assertEqual((code, body["status"]), (200, "cancelled"))
+        code, body = self.call("GET", "/api/tasks?status=cancelled")
+        self.assertIn(ids[1], [t["id"] for t in body["tasks"]])
+
     def test_03_context_and_files(self):
         code, _ = self.call("PUT", "/api/context/quy-tac",
                             {"title": "Quy tắc", "body": "nội dung",

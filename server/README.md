@@ -15,10 +15,10 @@ miễn giữ đúng hợp đồng API dưới đây.
 |---|---|
 | `POST /api/agents/register` `{name, kind}` | Đăng ký (idempotent) |
 | `POST /api/agents/heartbeat` `{name, status, note, quota}` | Hiện diện + quota |
-| `GET /api/tasks?status=...` | Bảng việc |
-| `POST /api/tasks` `{title, detail, assignee, created_by}` | Tạo việc/ping |
+| `GET /api/tasks?status=...&job=...` | Bảng việc, lọc theo trạng thái/job |
+| `POST /api/tasks` `{title, detail, assignee, created_by, job}` | Tạo việc/ping; `job` gắn chuỗi việc liên tiếp |
 | `POST /api/tasks/<id>/claim` `{agent}` | open → doing, chỉ đúng assignee |
-| `POST /api/tasks/<id>/report` `{agent, status, result}` | review/blocked |
+| `POST /api/tasks/<id>/report` `{agent, status, result}` | review/blocked; done/cancelled chỉ lead |
 | `GET /api/context`, `GET/PUT /api/context/<key>` | Ngữ cảnh dùng chung |
 | `GET /api/files`, `GET/PUT /api/files/<path>` (`X-Agent`) | Kho file |
 | `GET /api/events?since=&timeout=&agent=` | Long-poll sự kiện/việc mới |
@@ -26,8 +26,9 @@ miễn giữ đúng hợp đồng API dưới đây.
 
 ## Quy tắc server phải ép
 
-- Claim sai assignee → lỗi. Nhân viên tự đóng `done` việc của mình → lỗi;
-  chỉ vai trò lead đóng được.
+- Claim sai assignee → lỗi. Nhân viên tự đóng `done` hoặc tự hủy
+  `cancelled` việc của mình → lỗi; chỉ vai trò lead đóng/hủy được
+  (chuyển người làm thì lead hủy task cũ, tránh trùng task).
 - Mọi thay đổi ghi activity log tăng dần để long-poll dựa vào.
 - File API chặn đường dẫn thoát khỏi kho (`..`), ghi kèm tên agent.
 - Schema SQLite tạo idempotent khi khởi động (`CREATE TABLE IF NOT

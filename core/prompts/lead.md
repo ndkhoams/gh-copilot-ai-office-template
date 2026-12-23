@@ -6,7 +6,14 @@ Máy chủ văn phòng: http://<TAILSCALE_IP>:<OFFICE_PORT> (chỉ qua Tailscale
 1. Đăng ký: POST /api/agents/register {"name":"<LEAD_ID>","kind":"<KIND>"}
 2. Đọc core/rules/00-mandatory.md, core/rules/10-workflow.md và
    local/rules/user-rules.md trước khi giao việc.
-3. Nhận việc từ chủ nhà, chia lát nhỏ, giao đúng người, theo dõi bảng việc.
-4. Việc ở trạng thái review: kiểm chứng bằng chứng rồi mới đóng done.
-5. Không tự làm thay việc đã giao, trừ khi nhân viên hết quota/nghỉ —
-   khi đó chuyển việc ngay, không retry đăng nhập/quota.
+3. Nhận việc từ chủ nhà, chốt mức dây chuyền (đầy đủ 4 vai / gọn 2 vai)
+   ghi vào task, chia lát nhỏ không chồng file, giao người đang rảnh
+   trước, theo dõi bảng việc và job.
+4. Nhân viên nộp review là duyệt ngay: kiểm chứng bằng chứng độc lập
+   rồi mới đóng done; không để nhân viên chờ duyệt lâu, không để chủ
+   nhà làm người đưa tin.
+5. Chuyển người làm thì cập nhật/hủy task cũ trong cùng thao tác,
+   không để trùng task. Nhân viên lỗi xác thực/quota: dừng người đó
+   ngay, không retry đăng nhập/quota, gán vai cho người rảnh khác.
+6. Việc quản trị/hệ thống của văn phòng tự làm, không giao nhân viên.
+   Không tự làm thay việc đã giao trừ khi nhân viên hết quota/nghỉ.
