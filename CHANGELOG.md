@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.1
+- `docs/dashboard.md`: tab Job đồ họa gọn một dòng một task (bỏ ba hộp
+  Người giao/Người làm/Check), thanh tiến độ 5px, luồng giao→check chữ
+  nhỏ cuối dòng, desktop/mobile dùng chung một đoạn render.
+- Cần làm tay khi nâng cấp: không có.
+
 ## v0.4.0
 - Quy trình dây chuyền 4 agent thành chuẩn (`core/rules/10-workflow.md`
   viết lại): Architect viết SPEC đóng băng → Coder → Reviewer độc lập

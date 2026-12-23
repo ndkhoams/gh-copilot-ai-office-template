@@ -14,10 +14,14 @@ việc thật.
   không heartbeat hiện Offline.
 - Tab Task: bảng việc theo trạng thái, quản lý task có nút
   Hủy/Tạm dừng/Chuyển; giờ hiển thị theo múi giờ của chủ nhà.
-- Tab Job: chuỗi việc liên tiếp của một job theo đồ họa
-  Người giao → Người làm → Check, kèm tiến độ phần trăm và từng bước.
+- Tab Job: chuỗi việc liên tiếp của một job, đồ họa gọn **một dòng
+  một task** — không vẽ ba hộp Người giao/Người làm/Check cho từng
+  task. Đầu job: tiêu đề + `x/y · %`, thanh tiến độ mỏng 5px. Mỗi
+  task một dòng: `#id`, người làm in đậm, tiêu đề cắt ellipsis (giữ
+  `title` để xem đủ), dấu ✓ xanh khi done (chưa done hiện chữ trạng
+  thái theo màu), luồng `người giao→người check` chữ nhỏ cuối dòng.
   Job nằm ở panel riêng, không lồng trong tab Task; mobile chỉ giữ thẻ
-  job phía dưới.
+  job phía dưới; desktop và mobile dùng chung một đoạn render.
 - Không hiển thị mục/task của chủ nhà trên dashboard nhân viên.
 - Cảnh 3D văn phòng (tùy chọn): nhân vật ngồi đúng bàn theo trạng
   thái, bảng tên gán mặt trước bàn đúng người ngồi, bàn trống không
