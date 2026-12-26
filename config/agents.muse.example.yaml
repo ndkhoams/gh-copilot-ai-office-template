@@ -10,14 +10,14 @@ office:
   state_dir: "<hook-state-dir>"
 
 agents:
-  - name: "BB-9"
+  - name: "LEAD-01"
     kind: "lead"
     role: "Điều phối: giao việc, kiểm chứng, đóng done, push GitHub"
     auto_claim: false
 
-  - name: "GD-49"
+  - name: "PLAN-01"
     kind: "muse"
-    role: "Worker, chuẩn tham chiếu setup hook nhận việc"
+    role: "Lập kế hoạch và chuẩn bị SPEC"
     auto_claim: true
     hook:
       long_poll_timeout_secs: 25
@@ -25,9 +25,9 @@ agents:
       heartbeat_interval_secs: 600
       re_wake_open_after_secs: 600
 
-  - name: "WR-11"
+  - name: "BUILD-01"
     kind: "muse"
-    role: "Worker Muse mới, setup theo chuẩn GD-49 gồm tailnet"
+    role: "Worker thực thi task được giao hoặc task chưa gán"
     auto_claim: true
     hook:
       long_poll_timeout_secs: 25
@@ -40,8 +40,4 @@ agents:
     role: "Chỉ việc GitHub cần quyền của nó; việc thường giao worker khác"
     auto_claim: false
 
-# RB-13 đã bị xóa khỏi roster đang chạy: không thêm lại vào danh sách
-# trên, không giao việc mới. Lịch sử cũ trong kho dùng chung giữ nguyên.
-removed_agents:
-  - name: "RB-13"
-    note: "Đã gỡ khỏi cấu hình đang chạy; chỉ còn lịch sử tra cứu"
+# Thêm ID agent của văn phòng bạn tại đây; không dùng tên người thật.

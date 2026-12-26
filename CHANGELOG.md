@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.5.0
+- Thêm `project-root.example/_ai/`: bộ khung tổng quát cho RULES,
+  DECISIONS, ARCHITECTURE, AGENT-BOOT theo vai trò, MANIFEST, checkpoint,
+  sandbox có retention cấu hình, references, releases và skills index.
+  `docs/project-root.md` mô tả 8 giai đoạn áp dụng và cách merge thủ công.
+- Thêm `scripts/update-skills-index.py` để tạo `skills/INDEX.md` từ các
+  skill Markdown; thêm test sinh index ổn định.
+- File API trả `modified_at`, `sha256`, `agent`; agent cũ không có metadata
+  ghi nhận sẽ trả chuỗi rỗng. Thêm bảng metadata idempotent.
+- Worker có thể claim task chưa gán; claim đầu tiên gán task cho worker,
+  còn task đã gán tiếp tục chỉ claim được bởi đúng agent.
+- Thêm hướng dẫn adapter ping Muse Network theo task API, không cấu hình
+  endpoint/credential thật trong template. Dashboard mô tả metadata kho file
+  và cảnh 3D trung tính theo ID roster.
+- Roster, cấu hình Muse và hướng dẫn setup được đổi sang ID ví dụ theo vai
+  trò; bỏ các mã agent/office riêng khỏi tài liệu template.
+- Cần làm tay khi nâng cấp: không có. User-owned `_ai/` không tự cập nhật;
+  đối chiếu `project-root.example/_ai/` và merge thủ công nếu cần.
+
 ## v0.4.1
 - `docs/dashboard.md`: tab Job đồ họa gọn một dòng một task (bỏ ba hộp
   Người giao/Người làm/Check), thanh tiến độ 5px, luồng giao→check chữ
@@ -28,19 +47,18 @@
 - `docs/dashboard.md`: đặc tả dashboard (tab Agent/Task/Job, quota +
   giờ reset, offline theo heartbeat 15 phút, mobile dock, cảnh 3D
   bảng tên đúng người ngồi).
-- `docs/agent-roster.md`: thêm AT-Thomas backup review/audit và hai cầu
-  Windows thực thi; phân vai dây chuyền mặc định.
+- `docs/agent-roster.md`: thêm vai trò backup review/audit và cầu Windows
+  thực thi; phân vai dây chuyền mặc định.
 - Cần làm tay khi nâng cấp: không có. DB cũ tự thêm cột `job` khi
   server khởi động.
 
 ## v0.3.0
-- `docs/setup-muse-agent.md`: thêm nhân viên Muse theo chuẩn GD-49 —
+- `docs/setup-muse-agent.md`: thêm hướng dẫn nhân viên Muse —
   kết nối tailnet, đăng ký, hook nhận việc (long-poll `timeout=25`, rà
   soát 300 giây, heartbeat 600 giây, đánh thức lại việc `open` sau 600
   giây), quy trình claim/xác nhận/report/ping, kiểm chứng, gỡ nhân viên.
-- `docs/agent-roster.md`: roster mẫu — `BB-9` điều phối, `GD-49` và
-  `WR-11` worker Muse, `GH-Copilot` chỉ việc GitHub cần quyền;
-  `RB-13` đã xóa khỏi roster đang chạy.
+- `docs/agent-roster.md`: roster mẫu với ID theo vai trò; GitHub-specific
+  work được giới hạn vào agent có quyền phù hợp.
 - `config/agents.muse.example.yaml` + `examples/muse-hook/`: cấu hình
   và hook mẫu toàn placeholder, không dữ liệu cá nhân/token/IP thật.
 - Cần làm tay khi nâng cấp: không có.

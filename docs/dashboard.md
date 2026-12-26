@@ -25,7 +25,12 @@ việc thật.
 - Không hiển thị mục/task của chủ nhà trên dashboard nhân viên.
 - Cảnh 3D văn phòng (tùy chọn): nhân vật ngồi đúng bàn theo trạng
   thái, bảng tên gán mặt trước bàn đúng người ngồi, bàn trống không
-  bảng; nhân vật không đi ra ngoài tường/biên phòng.
+  bảng; nhân vật không đi ra ngoài tường/biên phòng. Dùng ID agent
+  trong roster cấu hình riêng, không dùng tên người/tên dự án trong
+  template hay nhãn mặc định.
+- Tab kho file (nếu có): hiển thị `path`, `size`, `modified_at`,
+  `sha256` và `agent` từ API; SHA-256 dùng để kiểm chứng file, không
+  thay thế quyền truy cập hay xác thực.
 
 ## Dữ liệu và làm mới
 

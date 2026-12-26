@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Script poll mẫu cho nhân viên Muse trong văn phòng AI (chuẩn GD-49).
+# Script poll mẫu cho nhân viên Muse trong văn phòng AI.
 #
 # Biến môi trường cần đặt ở môi trường chạy thật (không commit giá trị
 # thật vào template):
-#   AGENT_NAME       Mã nhân viên, ví dụ WR-11
+#   AGENT_NAME       Mã nhân viên, ví dụ BUILD-01
 #   OFFICE_BASE_URL  Địa chỉ office server trên tailnet,
 #                    ví dụ http://<office-tailnet-ip>:5050
 #   OFFICE_PROXY     (tùy chọn) Egress proxy có cổng tunnel cho tailnet

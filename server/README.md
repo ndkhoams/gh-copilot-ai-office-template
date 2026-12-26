@@ -17,20 +17,22 @@ miễn giữ đúng hợp đồng API dưới đây.
 | `POST /api/agents/heartbeat` `{name, status, note, quota}` | Hiện diện + quota |
 | `GET /api/tasks?status=...&job=...` | Bảng việc, lọc theo trạng thái/job |
 | `POST /api/tasks` `{title, detail, assignee, created_by, job}` | Tạo việc/ping; `job` gắn chuỗi việc liên tiếp |
-| `POST /api/tasks/<id>/claim` `{agent}` | open → doing, chỉ đúng assignee |
+| `POST /api/tasks/<id>/claim` `{agent}` | open → doing; đúng assignee hoặc tự nhận việc chưa gán |
 | `POST /api/tasks/<id>/report` `{agent, status, result}` | review/blocked; done/cancelled chỉ lead |
 | `GET /api/context`, `GET/PUT /api/context/<key>` | Ngữ cảnh dùng chung |
-| `GET /api/files`, `GET/PUT /api/files/<path>` (`X-Agent`) | Kho file |
+| `GET /api/files`, `GET/PUT /api/files/<path>` (`X-Agent`) | Kho file; danh sách/trả lời ghi gồm `modified_at`, `sha256`, `agent` |
 | `GET /api/events?since=&timeout=&agent=` | Long-poll sự kiện/việc mới |
 | `GET /api/health` | Kiểm tra sống |
 
 ## Quy tắc server phải ép
 
-- Claim sai assignee → lỗi. Nhân viên tự đóng `done` hoặc tự hủy
+- Claim sai assignee → lỗi. Việc chưa gán có thể được worker tự claim;
+  claim đầu tiên gán assignee và khóa việc cho worker đó. Nhân viên tự đóng `done` hoặc tự hủy
   `cancelled` việc của mình → lỗi; chỉ vai trò lead đóng/hủy được
   (chuyển người làm thì lead hủy task cũ, tránh trùng task).
 - Mọi thay đổi ghi activity log tăng dần để long-poll dựa vào.
-- File API chặn đường dẫn thoát khỏi kho (`..`), ghi kèm tên agent.
+- File API chặn đường dẫn thoát khỏi kho (`..`), ghi kèm tên agent,
+  thời điểm cập nhật và SHA-256; danh sách chỉ bao gồm file nằm trong kho.
 - Schema SQLite tạo idempotent khi khởi động (`CREATE TABLE IF NOT
   EXISTS`); thay đổi schema về sau đi qua migration đánh số trong
   `server/migrations/`, chỉ thêm mới trong bản minor.

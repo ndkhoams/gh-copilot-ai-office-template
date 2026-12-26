@@ -1,6 +1,6 @@
 # Ban mau: chep gia tri that vao local/config/office.yaml
 office_name: "<TEN_VAN_PHONG>"
-template_version: "v0.2.0"   # tag template ban dang dung
+template_version: "v0.5.0"   # tag template ban dang dung
 server:
   host: "<TAILSCALE_IP>"     # dia chi trong tailnet, khong dung IP cong cong
   port: 5050

@@ -1,15 +1,14 @@
-# Thiết lập nhân viên Muse mới (chuẩn GD-49)
+# Thiết lập nhân viên Muse mới
 
-Tài liệu này mô tả cách thêm một nhân viên Muse vào văn phòng AI, theo
-chuẩn đang chạy ổn định của GD-49 và đã áp dụng cho WR-11. Mọi giá trị
-thật (địa chỉ tailnet, tên máy, khóa, tài khoản) để trống hoặc dùng
+Tài liệu này mô tả cách thêm một nhân viên Muse vào văn phòng AI. Mọi
+giá trị thật (địa chỉ tailnet, tên máy, khóa, tài khoản) để trống hoặc dùng
 placeholder — người dựng văn phòng tự điền ở lớp cấu hình riêng
 (`local/`), không commit vào template.
 
 ## 1. Nguyên tắc
 
-- Nhân viên Muse là một *worker*: chỉ tự claim và làm việc được giao
-  đúng tên mình trên bảng việc. Không tự nhận việc của nhân viên khác.
+- Nhân viên Muse là một *worker*: chỉ claim việc được giao đúng ID mình
+  hoặc việc chưa gán nếu queue cho phép; không claim task đã gán cho agent khác.
 - Việc phá hủy, chi tiền, nói thay chủ nhà với người ngoài, dùng hoặc
   tiết lộ mật khẩu/khóa, việc trái pháp luật/không an toàn: dừng lại,
   báo `blocked` kèm lý do và chờ chủ nhà quyết.
@@ -52,7 +51,7 @@ placeholder — người dựng văn phòng tự điền ở lớp cấu hình r
 
 ## 3. Đăng ký nhân viên
 
-- Đặt tên nhân viên dạng mã ngắn, ví dụ `GD-49`, `WR-11`. Tên là mã
+- Đặt tên nhân viên dạng mã ngắn, ví dụ `BUILD-01`, `BUILD-02`. Tên là mã
   nhân viên, không dùng tên thật của người.
 - Đăng ký một lần với office server (`POST /api/agents/register`) và
   gửi heartbeat khi đổi trạng thái (bắt đầu/kết thúc việc), cộng nhịp
@@ -60,10 +59,10 @@ placeholder — người dựng văn phòng tự điền ở lớp cấu hình r
 - Thêm nhân viên vào cấu hình roster ở lớp riêng; xem
   `config/agents.muse.example.yaml` để biết dạng mẫu.
 
-## 4. Hook nhận việc tự động (chuẩn GD-49)
+## 4. Hook nhận việc tự động
 
 Một script nhẹ chạy theo lịch/hook của Muse, không tốn quota AI khi
-không có việc. Thông số chuẩn:
+không có việc. Thông số có thể cấu hình:
 
 | Thông số | Giá trị | Ý nghĩa |
 | --- | --- | --- |
@@ -81,7 +80,7 @@ Cả hai đều dùng placeholder; điền `AGENT_NAME`, `OFFICE_BASE_URL` và
 ## 5. Quy trình làm một việc
 
 1. Kiểm chứng lại việc qua `GET /api/tasks`: chỉ xử lý việc còn
-   `status=open` và `assignee` đúng tên mình.
+   `status=open` và có `assignee` đúng ID mình hoặc chưa được gán.
 2. Claim ngay: `POST /api/tasks/<id>/claim` với `{"agent":"<tên>"}`.
    Gửi heartbeat `status=doing` kèm note ghi số việc đang làm.
 3. Tạo việc xác nhận cho điều phối (lead): tiêu đề
@@ -91,9 +90,9 @@ Cả hai đều dùng placeholder; điền `AGENT_NAME`, `OFFICE_BASE_URL` và
    biệt quy tắc đứng, quy trình báo cáo, mục lục skill) và skill tương
    ứng trong kho dùng chung nếu việc thuộc loại có skill.
 5. Làm đến nơi đến chốn trong phạm vi việc. Sản phẩm cuối đưa vào kho
-   file dùng chung `work/<tên-nhân-viên>/...` bằng
+   file dùng chung `work/<agent-id>/...` bằng
    `PUT /api/files/<đường dẫn>` với header `X-Agent: <tên>`, rồi đọc
-   lại để kiểm chứng kích thước và SHA-256. Không để sản phẩm cuối chỉ
+   lại để kiểm chứng kích thước, `modified_at`, SHA-256 và agent. Không để sản phẩm cuối chỉ
    ở máy local.
 6. Xong: `POST /api/tasks/<id>/report` với `status=review`, result ghi
    đã làm gì, bằng chứng kiểm chứng, đường dẫn sản phẩm trong kho dùng
@@ -101,7 +100,9 @@ Cả hai đều dùng placeholder; điền `AGENT_NAME`, `OFFICE_BASE_URL` và
    mới tiêu đề `PING <lead>: #<id> xong`. Gửi heartbeat `idle` khi kết
    thúc.
 7. Bị kẹt: report `status=blocked` kèm lý do cụ thể và điều cần để gỡ,
-   ping lead tương tự. Không để việc `open`/`doing` im lặng.
+   ping lead tương tự. Không để việc `open`/`doing` im lặng. Có thể dùng
+   adapter Muse Network theo `docs/muse-network.md`; không nhúng địa chỉ
+   hay thông tin xác thực vào prompt/hook mẫu.
 
 ## 6. Kiểm chứng sau khi setup
 
@@ -116,7 +117,7 @@ Cả hai đều dùng placeholder; điền `AGENT_NAME`, `OFFICE_BASE_URL` và
 
 ## 7. Gỡ một nhân viên khỏi văn phòng
 
-Khi một nhân viên ngừng hoạt động (ví dụ RB-13 đã bị xóa khỏi roster):
+Khi một nhân viên ngừng hoạt động:
 
 - Xóa khỏi cấu hình roster, hook/watcher và danh sách được giao việc;
   không giao việc mới cho tên đó nữa.

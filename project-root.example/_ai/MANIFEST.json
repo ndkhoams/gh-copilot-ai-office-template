@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "project_id": "<PROJECT_ID>",
+  "updated_at": "<ISO-8601-UTC>",
+  "files": [
+    {
+      "path": "<relative/path>",
+      "revision": "<tag-or-commit-or-version>",
+      "sha256": "<64-hex-digest>",
+      "owner": "<AGENT_ID>",
+      "status": "approved"
+    }
+  ]
+}

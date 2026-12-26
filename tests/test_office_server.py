@@ -120,6 +120,19 @@ class ServerTest(unittest.TestCase):
         code, body = self.call("GET", "/api/tasks?status=cancelled")
         self.assertIn(ids[1], [t["id"] for t in body["tasks"]])
 
+    def test_02c_worker_can_claim_unassigned_task_once(self):
+        code, body = self.call("POST", "/api/tasks",
+                               {"title": "Việc trong queue", "created_by": "LEAD-01"})
+        self.assertEqual(code, 201)
+        tid = body["id"]
+        code, body = self.call("POST", f"/api/tasks/{tid}/claim",
+                               {"agent": "BUILD-01"})
+        self.assertEqual((code, body["status"], body["assignee"]),
+                         (200, "doing", "BUILD-01"))
+        code, _ = self.call("POST", f"/api/tasks/{tid}/claim",
+                            {"agent": "REVIEW-01"})
+        self.assertEqual(code, 403)
+
     def test_03_context_and_files(self):
         code, _ = self.call("PUT", "/api/context/quy-tac",
                             {"title": "Quy tắc", "body": "nội dung",
@@ -127,9 +140,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(code, 200)
         code, body = self.call("GET", "/api/context/quy-tac")
         self.assertEqual(body["body"], "nội dung")
+        payload = b"ket qua"
         code, body = self.call("PUT", "/api/files/work/BUILD-01/ket-qua.md",
-                               b"ket qua", headers={"X-Agent": "BUILD-01"})
-        self.assertEqual((code, body["size"]), (200, 7))
+                               payload, headers={"X-Agent": "BUILD-01"})
+        self.assertEqual((code, body["size"], body["agent"]), (200, 7, "BUILD-01"))
+        self.assertEqual(body["sha256"], hashlib.sha256(payload).hexdigest())
+        self.assertTrue(body["modified_at"])
+        modified_at = body["modified_at"]
+        code, body = self.call("GET", "/api/files")
+        entry = next(f for f in body["files"]
+                     if f["path"] == "work/BUILD-01/ket-qua.md")
+        self.assertEqual(entry["sha256"], hashlib.sha256(payload).hexdigest())
+        self.assertEqual(entry["agent"], "BUILD-01")
+        self.assertEqual(entry["modified_at"], modified_at)
         code, payload = self.call("GET", "/api/files/work/BUILD-01/ket-qua.md",
                                   raw=True)
         self.assertEqual(payload, b"ket qua")
@@ -174,18 +197,22 @@ class UpdateTemplateTest(unittest.TestCase):
             user, source = Path(tmp) / "user", Path(tmp) / "source"
             self._copy_template(user)
             self._copy_template(source)
-            # Người dùng có quy tắc riêng + .env thật.
+            # Người dùng có quy tắc riêng trong local/_ai và .env thật.
             (user / "local" / "rules").mkdir(parents=True)
             (user / "local" / "rules" / "user-rules.md").write_text(
                 "quy tắc riêng KHÔNG ĐƯỢC ĐÈ\n", encoding="utf-8")
+            (user / "_ai" / "rules").mkdir(parents=True)
+            (user / "_ai" / "rules" / "user-rules.md").write_text(
+                "project rules KHÔNG ĐƯỢC ĐÈ\n", encoding="utf-8")
             (user / ".env").write_text("OFFICE_HOST=gia-tri-that\n", encoding="utf-8")
             before = {p: hashlib.sha256((user / p).read_bytes()).hexdigest()
-                      for p in ("local/rules/user-rules.md", ".env")}
+                      for p in ("local/rules/user-rules.md",
+                                "_ai/rules/user-rules.md", ".env")}
             # Bản template mới: sửa core + manifest bị chèn vùng cấm.
             (source / "core" / "rules" / "10-workflow.md").write_text(
                 "# Quy trình bản mới\n", encoding="utf-8")
             manifest = json.loads((source / "template-manifest.json").read_text())
-            manifest["template_owned"] += ["local", ".env"]
+            manifest["template_owned"] += ["local", ".env", "_ai"]
             (source / "template-manifest.json").write_text(json.dumps(manifest))
             run = subprocess.run(
                 ["bash", "scripts/update-template.sh", "--source", str(source)],

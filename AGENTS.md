@@ -5,7 +5,7 @@
 
 - Chỉ sửa vùng template (`core/ docs/ scripts/ server/ tests/`) khi được
   giao việc bảo trì template; tùy biến của từng văn phòng nằm trong
-  `local/` (không commit, update không ghi đè).
+  `local/` và `_ai/` (update không ghi đè).
 - Không đưa dữ liệu cá nhân vào repo: không tên người/nhân viên thật,
   không IP/hostname thật, không token/key/tài khoản. Chỉ placeholder
   (`LEAD-01`, `BUILD-01`, `<TAILSCALE_IP>`, `<TEN_VAN_PHONG>`) và file

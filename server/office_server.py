@@ -12,6 +12,7 @@ Cấu hình qua biến môi trường (đặt trong .env trên máy chủ, khôn
   OFFICE_LEAD_IDS  danh sách ID điều phối được đóng done, cách nhau dấu
                    phẩy, mặc định LEAD-01
 """
+import hashlib
 import json
 import os
 import re
@@ -63,6 +64,9 @@ class Office:
               id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL,
               task_id INTEGER, agent TEXT NOT NULL DEFAULT '',
               detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS file_metadata(
+              path TEXT PRIMARY KEY, agent TEXT NOT NULL DEFAULT '',
+              modified_at TEXT NOT NULL, sha256 TEXT NOT NULL);
             """)
             # migration idempotent cho DB cũ (chỉ thêm cột, không đổi dữ liệu)
             cols = {r[1] for r in self.db.execute("PRAGMA table_info(tasks)")}
@@ -143,15 +147,18 @@ class Office:
         return row
 
     def claim(self, task_id, agent):
+        if not AGENT_ID_RE.match(agent or ""):
+            raise ApiError(400, "agent không hợp lệ")
         with self.lock, self.db:
             task = self._task(task_id)
-            if task["assignee"] != agent:
+            if task["assignee"] and task["assignee"] != agent:
                 raise ApiError(403, f"việc #{task_id} giao cho {task['assignee']}, "
                                     f"không phải {agent}")
             if task["status"] != "open":
                 raise ApiError(409, f"việc #{task_id} đang {task['status']}, không claim được")
-            self.db.execute("UPDATE tasks SET status='doing',updated_at=? WHERE id=?",
-                            (now_iso(), task_id))
+            self.db.execute(
+                "UPDATE tasks SET assignee=?,status='doing',updated_at=? WHERE id=?",
+                (agent, now_iso(), task_id))
             self._event("task_claimed", task_id, agent)
         return {"ok": True, "id": task_id, "status": "doing", "assignee": agent}
 
@@ -210,10 +217,30 @@ class Office:
 
     def list_files(self):
         files = []
-        for p in sorted(self.files_dir.rglob("*")):
-            if p.is_file():
-                files.append({"path": p.relative_to(self.files_dir).as_posix(),
-                              "size": p.stat().st_size})
+        root = self.files_dir.resolve()
+        with self.lock:
+            metadata = {r["path"]: r for r in self.db.execute(
+                "SELECT path,agent,modified_at,sha256 FROM file_metadata").fetchall()}
+            for p in sorted(self.files_dir.rglob("*")):
+                resolved = p.resolve()
+                if p.is_symlink() or not p.is_file() or root not in resolved.parents:
+                    continue
+                data = p.read_bytes()
+                stat = p.stat()
+                path_key = p.relative_to(self.files_dir).as_posix()
+                digest = hashlib.sha256(data).hexdigest()
+                recorded = metadata.get(path_key)
+                is_recorded_content = recorded and recorded["sha256"] == digest
+                files.append({
+                    "path": path_key,
+                    "size": stat.st_size,
+                    "modified_at": (recorded["modified_at"] if is_recorded_content
+                                    else datetime.fromtimestamp(
+                                        stat.st_mtime, timezone.utc).astimezone().isoformat(
+                                            timespec="seconds")),
+                    "sha256": digest,
+                    "agent": recorded["agent"] if is_recorded_content else "",
+                })
         return {"files": files}
 
     def read_file(self, rel):
@@ -226,11 +253,20 @@ class Office:
         if not agent:
             raise ApiError(400, "thiếu header X-Agent")
         path = self._file_path(rel)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        modified_at = now_iso()
+        digest = hashlib.sha256(data).hexdigest()
+        path_key = path.relative_to(self.files_dir.resolve()).as_posix()
         with self.lock, self.db:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            self.db.execute(
+                "INSERT INTO file_metadata(path,agent,modified_at,sha256) VALUES(?,?,?,?) "
+                "ON CONFLICT(path) DO UPDATE SET agent=excluded.agent,"
+                "modified_at=excluded.modified_at,sha256=excluded.sha256",
+                (path_key, agent, modified_at, digest))
             self._event("file_written", None, agent, rel)
-        return {"ok": True, "path": rel, "size": len(data)}
+        return {"ok": True, "path": rel, "size": len(data),
+                "modified_at": modified_at, "sha256": digest, "agent": agent}
 
     # ---- events (long-poll) ----
     def events_since(self, since, agent=None):

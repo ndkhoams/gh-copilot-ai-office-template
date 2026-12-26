@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cập nhật vùng template từ bản mới, không bao giờ chạm vùng người dùng
-# (local/, .env, data/, work/ — danh sách cấm cứng, kể cả manifest sai).
+# (local/, .env, data/, work/, _ai/ — danh sách cấm cứng, kể cả manifest sai).
 # Dùng:
 #   scripts/update-template.sh --source <thư-mục-template-mới> [--dry-run] [--force]
 #   scripts/update-template.sh --to vX.Y.Z [--dry-run] [--force]
@@ -25,7 +25,7 @@ if [ -z "$SOURCE" ] && [ -n "$TO" ]; then
   SOURCE="$TMP/template"
 fi
 [ -n "$SOURCE" ] && [ -d "$SOURCE" ] || { echo "Thiếu --source <thư-mục-template-mới> hoặc --to vX.Y.Z" >&2; exit 2; }
-DENY="local .env data work"
+DENY="local .env data work _ai"
 python3 - "$SOURCE" "$DRY" "$FORCE" $DENY <<'PY'
 import datetime, hashlib, json, os, shutil, sys
 source, dry, force = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1"
@@ -99,5 +99,5 @@ for rel in paths:
 # 4) Kiểm chứng vùng người dùng nguyên vẹn từng byte.
 after = checksum_user_zone()
 assert before == after, "LỖI: vùng người dùng bị thay đổi!"
-print("OK: vùng người dùng (local/.env/data/work) nguyên vẹn.")
+print("OK: vùng người dùng (local/.env/data/work/_ai) nguyên vẹn.")
 PY
