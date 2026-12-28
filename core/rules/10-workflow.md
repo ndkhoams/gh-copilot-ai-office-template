@@ -43,8 +43,15 @@ quyền của nó) không vào dây chuyền thường.
 
 1. Không có `01_SPEC.md` (hoặc SPEC 3 dòng ở mức gọn) → không bắt đầu.
 2. Giao người đang rảnh trước; không chồng việc mới lên người đang
-   `doing` chưa xong trừ khi chủ nhà chỉ định đích danh. Việc băm nhỏ
-   được thì chia song song không chồng file.
+   `doing` chưa xong trừ khi chủ nhà chỉ định đích danh. Có thể ghim
+   `pin: true` để giữ assignee đã chọn; `assignee: auto` tự chọn worker
+   có ít task `open`/`doing` nhất (hòa thì theo ID). Task `after: <id>`
+   chỉ claim được khi task phụ thuộc `done`; nếu assignee là `auto`, hệ
+   thống gán worker tại thời điểm phụ thuộc sẵn sàng.
+   Việc băm nhỏ được thì chia song song không chồng file.
+   Tạo trùng title chuẩn hóa chỉ nối detail `[Bổ sung]` vào task chưa
+   nộp (`open`/`doing`/`blocked`); title khác tạo task riêng. Muốn tạo
+   task riêng cùng title phải gửi `force: true`.
 3. Checkpoint đầu tiên ghi trong SPEC (sản phẩm trung gian, mốc 20–30
    phút cho việc dài): quá mốc im lặng → LEAD ping/chuyển người ngay.
    Chuyển người làm thì cập nhật hoặc hủy (`cancelled`) task cũ trong
@@ -58,11 +65,14 @@ quyền của nó) không vào dây chuyền thường.
 7. Lỗi xác thực/quota của một vai → dừng người đó ngay, không retry
    (tránh khóa tài khoản), LEAD gán vai cho người rảnh khác và ghi vào
    task.
-8. Nhân viên nộp `review` là LEAD duyệt ngay, không để chờ lâu. LEAD ghi
-   quyết định và bằng chứng trong cùng task; chấp thuận thì LEAD báo
-   `done` kèm kết quả kiểm chứng. Không dùng chat thay cho quyết định
-   trong task. Nhân viên ping LEAD bằng task, kèm tóm tắt, đường dẫn sản
-   phẩm và quota.
+8. Nhân viên nộp `review` là LEAD duyệt ngay, không để chờ lâu. Reviewer
+   độc lập ghi `APPROVED`/`REJECTED` và bằng chứng ngay trong cùng task;
+   không tạo task ping/duyệt riêng. LEAD ghi quyết định cuối và bằng
+   chứng trong cùng task; chấp thuận thì LEAD báo `done` kèm kết quả
+   kiểm chứng. Task `blocked` được LEAD mở lại bằng `open` sau khi ghi
+   cách gỡ kẹt, không tạo task thay thế chỉ để tiếp tục. Không dùng chat
+   thay cho quyết định trong task. Nhân viên ping LEAD bằng task, kèm
+   tóm tắt, đường dẫn sản phẩm và quota.
 9. Task và nhật ký viết rõ ràng, đúng chính tả (văn phòng tiếng Việt:
    có dấu đầy đủ).
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.6.1
+- Server hỗ trợ giao `auto` theo tải thấp nhất, dependency `after`, ghim
+  assignee, chống trùng title có `force` và mở lại `blocked` trên task cũ.
+- Reviewer độc lập ghi `approved`/`rejected` trên cùng task; task bị
+  reject quay về `doing`, còn LEAD giữ quyền kết luận `done`.
+- Hoàn thiện đặc tả dashboard Agent/Task/Job, dock mobile, trạng thái
+  review và nút Gọi điều phối đặt cạnh thông tin người giữ/kẹt.
+- Cần làm tay khi nâng cấp: không có.
+
 ## v0.6.0
 - Quy trình ghi rõ một việc/một task; chỉ gom các task phụ thuộc theo
   thứ tự trong cùng `job`. Worker làm theo một task đã claim và gửi

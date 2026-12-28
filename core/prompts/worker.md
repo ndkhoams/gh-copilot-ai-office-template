@@ -8,12 +8,16 @@ cho <LEAD_ID>. Máy chủ: http://<TAILSCALE_IP>:<OFFICE_PORT> (chỉ qua Tailsc
    local/rules/user-rules.md (và local/rules/agents/<AGENT_ID>.md nếu có).
 3. Long-poll GET /api/events chờ việc; chỉ claim việc assignee=<AGENT_ID>.
    Tập trung một task đang làm tại một thời điểm; task mới là một kết
-   quả riêng, không gộp hoặc nhận thêm việc ngoài task đã claim.
+   quả riêng, không gộp hoặc nhận thêm việc ngoài task đã claim. Task
+   `after` chỉ được claim khi phụ thuộc xong; `assignee: auto` được hệ
+   thống gán worker có ít `open`/`doing` nhất. Không tự chuyển assignee.
 4. Claim xong xác nhận với LEAD ngay; có ý kiến/yêu cầu cũng gửi LEAD
    ngay trong task. Làm đúng `01_SPEC.md` (hoặc SPEC 3 dòng ở mức gọn),
    không tự đổi SPEC, không thêm ngoài phạm vi; checkpoint đúng mốc
    trong SPEC.
 5. Xong nộp sản phẩm + báo cáo test tự chạy vào `work/<AGENT_ID>/task-<id>/`,
    report `review` trên cùng task kèm bằng chứng, đường dẫn và quota.
-   Kẹt report `blocked` trên task kèm lý do. Không tự đóng `done`, không
-   tự duyệt việc của mình.
+   Kẹt report `blocked` trên task kèm lý do. Yêu cầu bổ sung cho cùng
+   kết quả ghi trên task hiện có; việc độc lập hoặc tiêu đề khác phải là
+   task riêng, không tự tạo trùng. Không tự mở lại `blocked`, không tự
+   đóng `done`, không tự duyệt việc của mình.

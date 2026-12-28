@@ -14,13 +14,19 @@ việc thật.
   `POST /api/tasks`, gán cho ID điều phối cấu hình (`OFFICE_LEAD_IDS`),
   đặt `created_by` là ID requester cấu hình và hiển thị `#id` cùng trạng
   thái trả về. Khóa nút khi đang gửi để tránh tạo task trùng; nếu API lỗi,
-  báo lỗi rõ ràng, không hiện thành công giả. Đây là task, không phải
-  chat hay lệnh đóng task.
+  báo lỗi rõ ràng, không hiện thành công giả. Trên desktop đặt cạnh vùng
+  người giữ việc/trạng thái kẹt; trên mobile giữ ở dock cố định phía dưới.
+  Đây là task, không phải chat hay lệnh đóng task; không tạo task ping/
+  duyệt riêng cho một task đang có.
 - Tab Agent đứng đầu: chia nhóm Working/Resting; thẻ agent có thanh
   quota ghi rõ khung (5 giờ/tuần/credits) + giờ reset; quá 15 phút
   không heartbeat hiện Offline.
 - Tab Task: bảng việc theo trạng thái, quản lý task có nút
-  Hủy/Tạm dừng/Chuyển; giờ hiển thị theo múi giờ của chủ nhà.
+  Hủy/Tạm dừng/Chuyển; giờ hiển thị theo múi giờ của chủ nhà. Thẻ task
+  thể hiện rõ `assignee`, `created_by`, `reviewer`, trạng thái
+  `review`/`blocked`, `review_decision`, `review_result` và quyết định
+  LEAD trong cùng `#id`; chỉ LEAD có thể gỡ kẹt bằng cách mở lại task cũ
+  hoặc đóng `done`.
 - Tab Job: chuỗi việc liên tiếp của một job, đồ họa gọn **một dòng
   một task** — không vẽ ba hộp Người giao/Người làm/Check cho từng
   task. Đầu job: tiêu đề + `x/y · %`, thanh tiến độ mỏng 5px. Mỗi
@@ -43,6 +49,10 @@ việc thật.
 
 - Làm mới bằng long-poll `/api/events` (timeout ngắn ~5 giây cho
   dashboard) hoặc SSE; không poll dày tốn tài nguyên.
+- Bảng Task và Job lấy trực tiếp từ `/api/tasks`; Job nhóm theo `job`,
+  số hoàn tất là số task `done` trên tổng số task, phần trăm và thanh
+  tiến độ dùng cùng mẫu số. `after` thể hiện quan hệ tiên quyết, không
+  tạo thêm task ping hoặc hộp tác vụ giả.
 - Trạng thái online xét theo heartbeat gần nhất, không xét theo việc
   đang `doing` — nhân viên đang làm việc dài vẫn online nếu heartbeat
   còn mới.

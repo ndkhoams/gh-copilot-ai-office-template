@@ -6,6 +6,7 @@ Chạy: python3 -m unittest discover -s tests -v
 import hashlib
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -133,6 +134,131 @@ class ServerTest(unittest.TestCase):
                             {"agent": "REVIEW-01"})
         self.assertEqual(code, 403)
 
+    def test_02d_auto_assignment_and_after_dependency(self):
+        for name in ("POOL-A", "POOL-B"):
+            code, _ = self.call("POST", "/api/agents/register",
+                                {"name": name, "kind": "worker"})
+            self.assertEqual(code, 200)
+        for suffix in ("one", "two"):
+            code, _ = self.call("POST", "/api/tasks",
+                                {"title": f"Việc tải POOL-A {suffix}",
+                                 "assignee": "POOL-A", "force": True})
+            self.assertEqual(code, 201)
+        code, body = self.call("POST", "/api/tasks",
+                               {"title": "Việc tự giao", "assignee": "auto",
+                                "force": True})
+        self.assertEqual((code, body["assignee"]), (201, "POOL-B"))
+        code, reviewed = self.call("POST", "/api/tasks",
+                                   {"title": "Việc tự giao có reviewer",
+                                    "assignee": "auto", "reviewer": "POOL-B",
+                                    "force": True})
+        self.assertEqual(code, 201)
+        self.assertNotEqual(reviewed["assignee"], "POOL-B")
+
+        code, parent = self.call("POST", "/api/tasks",
+                                 {"title": "Việc cha phụ thuộc", "assignee": "POOL-A",
+                                  "force": True})
+        self.assertEqual(code, 201)
+        code, child = self.call("POST", "/api/tasks",
+                                {"title": "Việc con phụ thuộc", "assignee": "auto",
+                                 "after": parent["id"], "force": True})
+        self.assertEqual((code, child["assignee"]), (201, "auto"))
+        code, _ = self.call("POST", f"/api/tasks/{child['id']}/claim",
+                            {"agent": "POOL-B"})
+        self.assertEqual(code, 409)
+        code, result = self.call("POST", f"/api/tasks/{parent['id']}/report",
+                                 {"agent": "LEAD-01", "status": "done",
+                                  "result": "đã kiểm chứng"})
+        self.assertEqual((code, result["status"]), (200, "done"))
+        code, tasks = self.call("GET", "/api/tasks")
+        child_task = next(t for t in tasks["tasks"] if t["id"] == child["id"])
+        self.assertNotEqual(child_task["assignee"], "auto")
+        self.assertEqual(child_task["after_task_id"], parent["id"])
+
+    def test_02e_duplicate_merge_force_and_reopen_blocked(self):
+        code, original = self.call("POST", "/api/tasks",
+                                   {"title": "Yêu cầu bổ sung",
+                                    "detail": "phạm vi ban đầu",
+                                    "assignee": "BUILD-01", "force": True})
+        self.assertEqual(code, 201)
+        code, merged = self.call("POST", "/api/tasks",
+                                 {"title": "  YÊU CẦU   bổ sung ",
+                                  "detail": "mục bổ sung"})
+        self.assertEqual((code, merged["id"], merged["merged"]),
+                         (200, original["id"], True))
+        code, tasks = self.call("GET", "/api/tasks")
+        task = next(t for t in tasks["tasks"] if t["id"] == original["id"])
+        self.assertIn("[Bổ sung]\nmục bổ sung", task["detail"])
+        code, separate = self.call("POST", "/api/tasks",
+                                   {"title": "Yêu cầu bổ sung", "force": True})
+        self.assertEqual((code, separate["merged"]), (201, False))
+
+        code, _ = self.call("POST", f"/api/tasks/{original['id']}/report",
+                            {"agent": "BUILD-01", "status": "blocked",
+                             "result": "đang chờ đầu vào"})
+        self.assertEqual(code, 200)
+        code, _ = self.call("POST", f"/api/tasks/{original['id']}/report",
+                            {"agent": "BUILD-01", "status": "open",
+                             "result": "tự mở lại"})
+        self.assertEqual(code, 403)
+        code, reopened = self.call("POST", f"/api/tasks/{original['id']}/report",
+                                   {"agent": "LEAD-01", "status": "open",
+                                    "result": "đã gỡ kẹt, tiếp tục trong task cũ"})
+        self.assertEqual((code, reopened["status"]), (200, "open"))
+
+    def test_02f_pin_and_auto_reassignment(self):
+        code, created = self.call("POST", "/api/tasks",
+                                  {"title": "Task giữ người", "assignee": "BUILD-01",
+                                   "pin": True, "force": True})
+        self.assertEqual((code, created["pinned"]), (201, True))
+        code, assigned = self.call("POST", f"/api/tasks/{created['id']}/assign",
+                                   {"agent": "LEAD-01", "assignee": "auto",
+                                    "pin": False, "after": None})
+        self.assertEqual((code, assigned["pinned"]), (200, False))
+        self.assertNotEqual(assigned["assignee"], "auto")
+
+    def test_02g_reviewer_decides_on_same_task(self):
+        code, created = self.call("POST", "/api/tasks",
+                                  {"title": "Task review nội bộ",
+                                   "assignee": "BUILD-01",
+                                   "reviewer": "REVIEW-01", "force": True})
+        self.assertEqual((code, created["reviewer"]), (201, "REVIEW-01"))
+        code, _ = self.call("POST", f"/api/tasks/{created['id']}/claim",
+                            {"agent": "BUILD-01"})
+        self.assertEqual(code, 200)
+        code, _ = self.call("POST", f"/api/tasks/{created['id']}/report",
+                            {"agent": "BUILD-01", "status": "review",
+                             "result": "bằng chứng bản đầu"})
+        self.assertEqual(code, 200)
+        code, _ = self.call("POST", f"/api/tasks/{created['id']}/review",
+                            {"agent": "BUILD-01", "decision": "approved",
+                             "result": "không phải reviewer"})
+        self.assertEqual(code, 403)
+        code, _ = self.call("POST", f"/api/tasks/{created['id']}/report",
+                            {"agent": "LEAD-01", "status": "done",
+                             "result": "chưa có review độc lập"})
+        self.assertEqual(code, 409)
+        code, rejected = self.call("POST", f"/api/tasks/{created['id']}/review",
+                                   {"agent": "REVIEW-01", "decision": "rejected",
+                                    "result": "thiếu một trường hợp biên"})
+        self.assertEqual((code, rejected["status"]), (200, "doing"))
+        code, _ = self.call("POST", f"/api/tasks/{created['id']}/report",
+                            {"agent": "BUILD-01", "status": "review",
+                             "result": "đã bổ sung trường hợp biên"})
+        self.assertEqual(code, 200)
+        code, approved = self.call("POST", f"/api/tasks/{created['id']}/review",
+                                   {"agent": "REVIEW-01", "decision": "approved",
+                                    "result": "đạt"})
+        self.assertEqual((code, approved["status"]), (200, "review"))
+        code, done = self.call("POST", f"/api/tasks/{created['id']}/report",
+                               {"agent": "LEAD-01", "status": "done",
+                                "result": "đã kiểm chứng"})
+        self.assertEqual((code, done["status"]), (200, "done"))
+        code, tasks = self.call("GET", "/api/tasks")
+        task = next(t for t in tasks["tasks"] if t["id"] == created["id"])
+        self.assertEqual(task["review_decision"], "approved")
+        self.assertEqual(task["review_result"], "đạt")
+
     def test_03_context_and_files(self):
         code, _ = self.call("PUT", "/api/context/quy-tac",
                             {"title": "Quy tắc", "body": "nội dung",
@@ -240,6 +366,39 @@ class NoSecretsTest(unittest.TestCase):
         run = subprocess.run(["bash", "scripts/check-no-secrets.sh"], cwd=ROOT,
                              capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+class SchemaMigrationTest(unittest.TestCase):
+    def test_existing_tasks_keep_data_and_gain_workflow_columns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            data_dir.mkdir()
+            db = sqlite3.connect(data_dir / "office.sqlite3")
+            db.execute("""
+                CREATE TABLE tasks(
+                  id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+                  detail TEXT NOT NULL DEFAULT '', assignee TEXT NOT NULL DEFAULT '',
+                  created_by TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
+                  result TEXT NOT NULL DEFAULT '', job TEXT NOT NULL DEFAULT '',
+                  created_at TEXT NOT NULL, updated_at TEXT NOT NULL)
+            """)
+            db.execute(
+                "INSERT INTO tasks(title,created_at,updated_at) VALUES(?,?,?)",
+                ("task cũ", "2026-01-01T00:00:00+00:00",
+                 "2026-01-01T00:00:00+00:00"))
+            db.commit()
+            db.close()
+            office = office_server.Office(data_dir, ["LEAD-01"])
+            try:
+                task = office.db.execute("SELECT * FROM tasks WHERE id=1").fetchone()
+                self.assertEqual(task["title"], "task cũ")
+                self.assertEqual(
+                    {"after_task_id", "pinned", "reviewer", "review_decision",
+                     "review_result"} -
+                    {row[1] for row in office.db.execute("PRAGMA table_info(tasks)")},
+                    set())
+            finally:
+                office.db.close()
 
 
 if __name__ == "__main__":
