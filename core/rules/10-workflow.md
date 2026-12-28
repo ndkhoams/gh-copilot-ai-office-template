@@ -4,10 +4,13 @@
 
 1. Người làm không tự duyệt việc của mình: Coder, Reviewer, Tester là
    các phiên/người khác nhau.
-2. SPEC đóng băng sau khi chốt: muốn đổi phạm vi/interface phải qua LEAD
+2. **Một việc, một task**: mỗi task có một kết quả và tiêu chí nghiệm thu
+   riêng. Việc độc lập tạo task riêng; chỉ nối các task phụ thuộc theo
+   thứ tự bằng cùng mã `job`.
+3. SPEC đóng băng sau khi chốt: muốn đổi phạm vi/interface phải qua LEAD
    (và chủ nhà nếu đổi kết quả/số liệu), ghi lý do vào SPEC, không sửa
    lặng lẽ.
-3. Bàn giao bằng file trong kho chung, không bằng trí nhớ chat:
+4. Bàn giao bằng file trong kho chung, không bằng trí nhớ chat:
    `01_SPEC.md` → sản phẩm → `03_REVIEW_STATUS.md`
    (+ `03_REVIEW_FEEDBACK.md` nếu REJECTED) → `04_TEST_REPORT.md`,
    đặt trong `work/<coder>/task-<id>/`.
@@ -55,8 +58,11 @@ quyền của nó) không vào dây chuyền thường.
 7. Lỗi xác thực/quota của một vai → dừng người đó ngay, không retry
    (tránh khóa tài khoản), LEAD gán vai cho người rảnh khác và ghi vào
    task.
-8. Nhân viên nộp `review` là LEAD duyệt ngay, không để chờ lâu; xong
-   việc nhân viên ping LEAD kèm tóm tắt, đường dẫn sản phẩm, quota.
+8. Nhân viên nộp `review` là LEAD duyệt ngay, không để chờ lâu. LEAD ghi
+   quyết định và bằng chứng trong cùng task; chấp thuận thì LEAD báo
+   `done` kèm kết quả kiểm chứng. Không dùng chat thay cho quyết định
+   trong task. Nhân viên ping LEAD bằng task, kèm tóm tắt, đường dẫn sản
+   phẩm và quota.
 9. Task và nhật ký viết rõ ràng, đúng chính tả (văn phòng tiếng Việt:
    có dấu đầy đủ).
 

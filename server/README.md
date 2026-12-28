@@ -16,7 +16,7 @@ miễn giữ đúng hợp đồng API dưới đây.
 | `POST /api/agents/register` `{name, kind}` | Đăng ký (idempotent) |
 | `POST /api/agents/heartbeat` `{name, status, note, quota}` | Hiện diện + quota |
 | `GET /api/tasks?status=...&job=...` | Bảng việc, lọc theo trạng thái/job |
-| `POST /api/tasks` `{title, detail, assignee, created_by, job}` | Tạo việc/ping; `job` gắn chuỗi việc liên tiếp |
+| `POST /api/tasks` `{title, detail, assignee, created_by, job}` | Tạo một task/ping; nút Gọi điều phối dùng ID lead/requester cấu hình; `job` chỉ gắn chuỗi task phụ thuộc |
 | `POST /api/tasks/<id>/claim` `{agent}` | open → doing; đúng assignee hoặc tự nhận việc chưa gán |
 | `POST /api/tasks/<id>/report` `{agent, status, result}` | review/blocked; done/cancelled chỉ lead |
 | `GET /api/context`, `GET/PUT /api/context/<key>` | Ngữ cảnh dùng chung |

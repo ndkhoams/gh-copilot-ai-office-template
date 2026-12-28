@@ -9,6 +9,13 @@ việc thật.
 
 - Toàn màn hình không cuộn ở 4K và Full HD; mobile xếp lại, dock điều
   khiển ở dưới, nút đủ to để ấn, chỉ hiện ở view chính.
+- Có nút **Gọi điều phối** ở view chính và trong dock mobile. Nút mở
+  biểu mẫu tiêu đề + nội dung/yêu cầu; gửi đúng một task qua
+  `POST /api/tasks`, gán cho ID điều phối cấu hình (`OFFICE_LEAD_IDS`),
+  đặt `created_by` là ID requester cấu hình và hiển thị `#id` cùng trạng
+  thái trả về. Khóa nút khi đang gửi để tránh tạo task trùng; nếu API lỗi,
+  báo lỗi rõ ràng, không hiện thành công giả. Đây là task, không phải
+  chat hay lệnh đóng task.
 - Tab Agent đứng đầu: chia nhóm Working/Resting; thẻ agent có thanh
   quota ghi rõ khung (5 giờ/tuần/credits) + giờ reset; quá 15 phút
   không heartbeat hiện Offline.
@@ -39,6 +46,9 @@ việc thật.
 - Trạng thái online xét theo heartbeat gần nhất, không xét theo việc
   đang `doing` — nhân viên đang làm việc dài vẫn online nếu heartbeat
   còn mới.
+- Hiển thị kết quả `review` và quyết định `done` cùng task ID. Lead
+  ghi xác nhận và bằng chứng kiểm chứng trong kết quả task; không coi
+  tin nhắn ngoài task là phê duyệt.
 - Highlight chỉ đúng tab/thẻ đang mở; ấn thẻ nào sáng thẻ đó.
 
 ## Kiểm chứng khi sửa dashboard

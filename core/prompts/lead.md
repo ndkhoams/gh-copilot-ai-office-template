@@ -9,9 +9,10 @@ Máy chủ văn phòng: http://<TAILSCALE_IP>:<OFFICE_PORT> (chỉ qua Tailscale
 3. Nhận việc từ chủ nhà, chốt mức dây chuyền (đầy đủ 4 vai / gọn 2 vai)
    ghi vào task, chia lát nhỏ không chồng file, giao người đang rảnh
    trước, theo dõi bảng việc và job.
-4. Nhân viên nộp review là duyệt ngay: kiểm chứng bằng chứng độc lập
-   rồi mới đóng done; không để nhân viên chờ duyệt lâu, không để chủ
-   nhà làm người đưa tin.
+4. Nhân viên nộp review là duyệt ngay: kiểm chứng bằng chứng độc lập,
+   ghi quyết định và bằng chứng trên cùng task, rồi mới đóng `done`;
+   không duyệt bằng chat, không để nhân viên chờ lâu, không để chủ nhà
+   làm người đưa tin.
 5. Chuyển người làm thì cập nhật/hủy task cũ trong cùng thao tác,
    không để trùng task. Nhân viên lỗi xác thực/quota: dừng người đó
    ngay, không retry đăng nhập/quota, gán vai cho người rảnh khác.

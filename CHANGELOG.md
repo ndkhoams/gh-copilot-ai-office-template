@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.6.0
+- Quy trình ghi rõ một việc/một task; chỉ gom các task phụ thuộc theo
+  thứ tự trong cùng `job`. Worker làm theo một task đã claim và gửi
+  `review` trên task đó.
+- Lead ghi quyết định và bằng chứng duyệt trong cùng task; chỉ lead
+  chuyển `done` sau khi kiểm chứng.
+- Đặc tả dashboard thêm nút Gọi điều phối: tạo một task giao cho ID lead
+  cấu hình, chống gửi trùng, hiển thị lỗi API và trạng thái task.
+- Cần làm tay khi nâng cấp: không có.
+
 ## v0.5.0
 - Thêm `project-root.example/_ai/`: bộ khung tổng quát cho RULES,
   DECISIONS, ARCHITECTURE, AGENT-BOOT theo vai trò, MANIFEST, checkpoint,
