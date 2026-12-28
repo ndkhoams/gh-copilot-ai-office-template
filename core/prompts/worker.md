@@ -6,11 +6,14 @@ cho <LEAD_ID>. Máy chủ: http://<TAILSCALE_IP>:<OFFICE_PORT> (chỉ qua Tailsc
 1. Đăng ký: POST /api/agents/register {"name":"<AGENT_ID>","kind":"<KIND>"}
 2. Đọc core/rules/00-mandatory.md, core/rules/10-workflow.md,
    local/rules/user-rules.md (và local/rules/agents/<AGENT_ID>.md nếu có).
-3. Long-poll GET /api/events chờ việc; chỉ claim việc assignee=<AGENT_ID>.
+3. Long-poll GET /api/events chờ việc; worker chỉ claim task
+   assignee=<AGENT_ID>, reviewer theo dõi task review có
+   reviewer=<AGENT_ID> và ghi quyết định trong cùng task.
    Tập trung một task đang làm tại một thời điểm; task mới là một kết
    quả riêng, không gộp hoặc nhận thêm việc ngoài task đã claim. Task
    `after` chỉ được claim khi phụ thuộc xong; `assignee: auto` được hệ
-   thống gán worker có ít `open`/`doing` nhất. Không tự chuyển assignee.
+   thống ưu tiên worker khả dụng có ít `open`/`doing` nhất; nếu chưa
+   có worker sẽ chờ event `task_ready_unassigned`. Không tự chuyển assignee.
 4. Claim xong xác nhận với LEAD ngay; có ý kiến/yêu cầu cũng gửi LEAD
    ngay trong task. Làm đúng `01_SPEC.md` (hoặc SPEC 3 dòng ở mức gọn),
    không tự đổi SPEC, không thêm ngoài phạm vi; checkpoint đúng mốc

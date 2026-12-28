@@ -21,12 +21,25 @@ việc thật.
 - Tab Agent đứng đầu: chia nhóm Working/Resting; thẻ agent có thanh
   quota ghi rõ khung (5 giờ/tuần/credits) + giờ reset; quá 15 phút
   không heartbeat hiện Offline.
-- Tab Task: bảng việc theo trạng thái, quản lý task có nút
-  Hủy/Tạm dừng/Chuyển; giờ hiển thị theo múi giờ của chủ nhà. Thẻ task
+- Tab Task: bảng việc theo trạng thái, LEAD có nút Hủy/Chuyển và mở lại
+  task `blocked`; worker báo tạm dừng bằng `blocked`. Giờ hiển thị theo
+  múi giờ của chủ nhà. Thẻ task
   thể hiện rõ `assignee`, `created_by`, `reviewer`, trạng thái
   `review`/`blocked`, `review_decision`, `review_result` và quyết định
   LEAD trong cùng `#id`; chỉ LEAD có thể gỡ kẹt bằng cách mở lại task cũ
   hoặc đóng `done`.
+- Bảng Task có nhóm/counter theo trạng thái và lọc theo trạng thái/job;
+  mỗi thao tác cập nhật đúng task hiện tại, khóa nút khi đang gửi và
+  hiển thị lỗi API ngay trên thẻ. `Hủy`/`Chuyển` chỉ hiện cho LEAD;
+  worker báo `blocked` và LEAD mở lại task cũ. Chuyển người ghi người
+  nhận mới, `pin` và `after` trên task hiện hữu, không tạo task thay thế
+  âm thầm. Worker chỉ thấy task được giao cho mình; reviewer thấy task
+  `review` được giao duyệt.
+- Task `open` chưa có worker nhận được đánh dấu **Chưa giao**, không giả
+  trạng thái đã giao. Task `blocked` thể hiện lý do và nút mở lại của
+  LEAD; task `review` thể hiện kết quả worker, reviewer độc lập và quyết
+  định/bằng chứng của reviewer. Quyết định LEAD cùng bằng chứng cuối
+  được lưu trên đúng task, không tạo thẻ ping hoặc task duyệt riêng.
 - Tab Job: chuỗi việc liên tiếp của một job, đồ họa gọn **một dòng
   một task** — không vẽ ba hộp Người giao/Người làm/Check cho từng
   task. Đầu job: tiêu đề + `x/y · %`, thanh tiến độ mỏng 5px. Mỗi
@@ -49,6 +62,10 @@ việc thật.
 
 - Làm mới bằng long-poll `/api/events` (timeout ngắn ~5 giây cho
   dashboard) hoặc SSE; không poll dày tốn tài nguyên.
+- Khi có event liên quan, chỉ tải lại dữ liệu task/agent cần thiết; xử lý
+  lỗi/kết nối lại có trạng thái rõ ràng và không thay nội dung cũ bằng
+  dữ liệu thành công giả. Event task được lọc theo `assignee` hoặc
+  `reviewer`; LEAD nhận event toàn bảng việc để theo dõi cảnh báo/gỡ kẹt.
 - Bảng Task và Job lấy trực tiếp từ `/api/tasks`; Job nhóm theo `job`,
   số hoàn tất là số task `done` trên tổng số task, phần trăm và thanh
   tiến độ dùng cùng mẫu số. `after` thể hiện quan hệ tiên quyết, không
@@ -65,6 +82,9 @@ việc thật.
 
 - Sửa xong kiểm cả desktop (4K/Full HD) và mobile thật: highlight,
   khoảng trống thừa, dock, tab Job.
+- Kiểm tra riêng quyền hiển thị/action của LEAD, worker và reviewer;
+  thử các trạng thái open chưa giao, doing, review, blocked, done và
+  lỗi API khi gửi task/đổi trạng thái.
 - Chỉ sửa đúng phạm vi được giao (vd chỉ cảnh 3D thì không thay cả
   dashboard); trình nhiều phương án giao diện thì dựng preview xem
   được cho mọi phương án trước khi hỏi chọn.

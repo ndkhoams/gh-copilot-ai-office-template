@@ -205,6 +205,19 @@ class ServerTest(unittest.TestCase):
                                    {"agent": "LEAD-01", "status": "open",
                                     "result": "đã gỡ kẹt, tiếp tục trong task cũ"})
         self.assertEqual((code, reopened["status"]), (200, "open"))
+        self.call("POST", f"/api/tasks/{original['id']}/report",
+                  {"agent": "BUILD-01", "status": "blocked",
+                   "result": "kẹt lại để kiểm tra gộp"})
+        code, reopened_duplicate = self.call(
+            "POST", "/api/tasks",
+            {"title": "Yêu cầu bổ sung", "detail": "tiếp tục từ cùng task"})
+        self.assertEqual((code, reopened_duplicate["id"],
+                          reopened_duplicate["status"], reopened_duplicate["merged"]),
+                         (200, original["id"], "open", True))
+        code, all_tasks = self.call("GET", "/api/tasks")
+        original_task = next(t for t in all_tasks["tasks"]
+                             if t["id"] == original["id"])
+        self.assertIn("[Bổ sung]", original_task["detail"])
 
     def test_02f_pin_and_auto_reassignment(self):
         code, created = self.call("POST", "/api/tasks",
@@ -258,6 +271,92 @@ class ServerTest(unittest.TestCase):
         task = next(t for t in tasks["tasks"] if t["id"] == created["id"])
         self.assertEqual(task["review_decision"], "approved")
         self.assertEqual(task["review_result"], "đạt")
+
+    def test_02h_auto_assignment_waits_without_workers_and_warns_when_unavailable(self):
+        data_dir = Path(self.tmp.name) / "empty-office"
+        office = office_server.Office(data_dir, ["LEAD-01"])
+        try:
+            result = office.create_task("Task chờ worker", "", "auto",
+                                        "LEAD-01", force=True)
+            self.assertEqual(result["assignee"], "auto")
+            event = office.db.execute(
+                "SELECT type,task_id FROM events ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            self.assertEqual((event["type"], event["task_id"]),
+                             ("task_ready_unassigned", result["id"]))
+            lead_events = office.events_since(0, "LEAD-01")["events"]
+            self.assertTrue(any(item["task_id"] == result["id"]
+                                for item in lead_events))
+            office.register("REST-01", "worker")
+            office.heartbeat("REST-01", "resting", "", "")
+            office.register("IDLE-01", "worker")
+            assigned = office.create_task("Task worker nghỉ", "", "auto",
+                                          "LEAD-01", force=True)
+            self.assertEqual(assigned["assignee"], "IDLE-01")
+            office.heartbeat("IDLE-01", "resting", "", "")
+            fallback = office.create_task("Task mọi worker nghỉ", "", "auto",
+                                          "LEAD-01", force=True)
+            self.assertIn(fallback["assignee"], ("IDLE-01", "REST-01"))
+            warning = office.db.execute(
+                "SELECT type FROM events WHERE task_id=? ORDER BY id DESC LIMIT 1",
+                (fallback["id"],)).fetchone()
+            self.assertEqual(warning["type"], "task_auto_assignment_warning")
+        finally:
+            office.db.close()
+
+    def test_02i_reviewer_events_and_terminal_task_protection(self):
+        code, created = self.call(
+            "POST", "/api/tasks",
+            {"title": "Task reviewer được đánh thức", "assignee": "BUILD-01",
+             "reviewer": "REVIEW-01", "force": True})
+        self.assertEqual(code, 201)
+        code, _ = self.call("POST", f"/api/tasks/{created['id']}/report",
+                            {"agent": "BUILD-01", "status": "review",
+                             "result": "đã nộp"})
+        self.assertEqual(code, 200)
+        code, event_result = self.call(
+            "GET", "/api/events?since=0&agent=REVIEW-01")
+        self.assertEqual(code, 200)
+        self.assertTrue(any(event["task_id"] == created["id"]
+                            for event in event_result["events"]))
+        code, _ = self.call("POST", f"/api/tasks/{created['id']}/report",
+                            {"agent": "LEAD-01", "status": "done",
+                             "result": "đã duyệt"})
+        self.assertEqual(code, 409)
+
+        code, terminal = self.call(
+            "POST", "/api/tasks",
+            {"title": "Task đã đóng không bị ghi đè", "assignee": "BUILD-01",
+             "force": True})
+        self.assertEqual(code, 201)
+        code, _ = self.call("POST", f"/api/tasks/{terminal['id']}/report",
+                            {"agent": "LEAD-01", "status": "done",
+                             "result": "đóng"})
+        self.assertEqual(code, 200)
+        for status in ("review", "blocked"):
+            code, _ = self.call(
+                "POST", f"/api/tasks/{terminal['id']}/report",
+                {"agent": "BUILD-01", "status": status, "result": "ghi đè"})
+            self.assertEqual(code, 409)
+
+    def test_02j_assign_rejects_reviewer_and_review_duplicate_warns(self):
+        code, created = self.call(
+            "POST", "/api/tasks",
+            {"title": "Task không giao reviewer làm", "assignee": "BUILD-01",
+             "reviewer": "REVIEW-01", "force": True})
+        self.assertEqual(code, 201)
+        code, _ = self.call(
+            "POST", f"/api/tasks/{created['id']}/assign",
+            {"agent": "LEAD-01", "assignee": "REVIEW-01"})
+        self.assertEqual(code, 409)
+        self.call("POST", f"/api/tasks/{created['id']}/report",
+                  {"agent": "BUILD-01", "status": "review", "result": "nộp"})
+        code, duplicate = self.call(
+            "POST", "/api/tasks",
+            {"title": "Task không giao reviewer làm"})
+        self.assertEqual(code, 201)
+        self.assertEqual(duplicate["duplicate_in_review"], created["id"])
+        self.assertIn("warning", duplicate)
 
     def test_03_context_and_files(self):
         code, _ = self.call("PUT", "/api/context/quy-tac",

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.6.2
+- Sửa hợp đồng auto-assignment: chờ worker khi chưa đăng ký, ưu tiên
+  worker khả dụng, cảnh báo khi fallback sang worker đang nghỉ và tự gán
+  lại task phụ thuộc khi sẵn sàng.
+- Chống gộp task `blocked` mà không mở lại, cảnh báo task trùng đang
+  `review`, chặn gán assignee trùng reviewer và bảo vệ task terminal.
+- Long-poll gửi event đến reviewer; hook mẫu đánh thức reviewer cho task
+  `review`. Bổ sung chi tiết đặc tả dashboard theo vai trò và trạng thái.
+- Cần làm tay khi nâng cấp: không có.
+
 ## v0.6.1
 - Server hỗ trợ giao `auto` theo tải thấp nhất, dependency `after`, ghim
   assignee, chống trùng title có `force` và mở lại `blocked` trên task cũ.

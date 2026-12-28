@@ -135,17 +135,32 @@ class Office:
         return " ".join(unicodedata.normalize("NFC", title).casefold().split())
 
     def _auto_assignee(self, exclude=()):
-        agents = self.db.execute("SELECT name FROM agents ORDER BY name").fetchall()
-        candidates = [row["name"] for row in agents
-                      if row["name"] not in self.lead_ids and row["name"] not in exclude]
+        agents = self.db.execute(
+            "SELECT name,status,last_seen FROM agents ORDER BY name").fetchall()
+        candidates = [row for row in agents
+                      if row["name"] not in self.lead_ids
+                      and row["name"] not in exclude]
         if not candidates:
             raise ApiError(409, "không có worker đã đăng ký để giao assignee=auto")
+        cutoff = datetime.now(timezone.utc).timestamp() - 15 * 60
+        available = []
+        for row in candidates:
+            try:
+                last_seen = datetime.fromisoformat(row["last_seen"]).timestamp()
+            except (TypeError, ValueError):
+                last_seen = 0
+            if (row["status"].casefold() not in ("resting", "offline")
+                    and last_seen >= cutoff):
+                available.append(row)
+        candidates = available or candidates
         loads = {}
-        for name in candidates:
+        for row in candidates:
+            name = row["name"]
             loads[name] = self.db.execute(
                 "SELECT COUNT(*) FROM tasks WHERE assignee=? AND status IN ('open','doing')",
                 (name,)).fetchone()[0]
-        return min(candidates, key=lambda name: (loads[name], name))
+        assignee = min(loads, key=lambda name: (loads[name], name))
+        return assignee, not bool(available)
 
     def _dependency_done(self, task):
         if task["after_task_id"] is None:
@@ -166,11 +181,14 @@ class Office:
         rows = self.db.execute(query + " ORDER BY id", params).fetchall()
         for task in rows:
             try:
-                assignee = self._auto_assignee((task["reviewer"],))
+                assignee, unavailable = self._auto_assignee((task["reviewer"],))
             except ApiError as error:
                 self._event("task_ready_unassigned", task["id"], "",
                             error.message)
                 continue
+            if unavailable:
+                self._event("task_auto_assignment_warning", task["id"], "",
+                            "no available worker; assigned least-loaded registered worker")
             self.db.execute(
                 "UPDATE tasks SET assignee=?,updated_at=? WHERE id=?",
                 (assignee, now_iso(), task["id"]))
@@ -193,6 +211,7 @@ class Office:
             raise ApiError(400, "after phải là ID task dương")
         with self.lock, self.db:
             parent = self._task(after) if after is not None else None
+            duplicate_in_review = None
             if not force:
                 rows = self.db.execute(
                     "SELECT * FROM tasks WHERE status IN ('open','doing','blocked') "
@@ -203,6 +222,8 @@ class Office:
                 if duplicate:
                     old_detail = duplicate["detail"]
                     addition = (detail or "").strip()
+                    if duplicate["status"] == "blocked" and not addition:
+                        addition = "Yêu cầu trùng được nhận; mở lại để tiếp tục xử lý."
                     if addition:
                         joined = (old_detail.rstrip() + "\n\n[Bổ sung]\n" + addition
                                   if old_detail.strip() else addition)
@@ -211,11 +232,35 @@ class Office:
                             (joined, now_iso(), duplicate["id"]))
                         self._event("task_detail_appended", duplicate["id"],
                                     created_by or "", addition[:200])
+                    status = duplicate["status"]
+                    if status == "blocked":
+                        self.db.execute(
+                            "UPDATE tasks SET status='open',updated_at=? WHERE id=?",
+                            (now_iso(), duplicate["id"]))
+                        self._event("task_open", duplicate["id"], created_by or "",
+                                    "reopened after duplicate request")
+                        status = "open"
                     return {"ok": True, "id": duplicate["id"],
-                            "status": duplicate["status"], "merged": True}
+                            "status": status, "merged": True}
+                review_rows = self.db.execute(
+                    "SELECT id,title FROM tasks WHERE status='review' ORDER BY id"
+                ).fetchall()
+                duplicate_in_review = next(
+                    (row["id"] for row in review_rows
+                     if self._normalized_title(row["title"])
+                     == self._normalized_title(title.strip())), None)
             assignee = assignee or ""
+            unavailable = False
             if assignee == "auto" and (parent is None or parent["status"] == "done"):
-                assignee = self._auto_assignee((reviewer,))
+                try:
+                    assignee, unavailable = self._auto_assignee((reviewer,))
+                except ApiError as error:
+                    assignee = "auto"
+                    unavailable = True
+                    warning = error.message
+                else:
+                    warning = ("no available worker; assigned least-loaded "
+                               "registered worker" if unavailable else "")
             cur = self.db.execute(
                 "INSERT INTO tasks(title,detail,assignee,created_by,reviewer,job,"
                 "after_task_id,pinned,created_at,updated_at) "
@@ -224,9 +269,20 @@ class Office:
                  reviewer, job or "", after, int(pin), now_iso(), now_iso()))
             task_id = cur.lastrowid
             self._event("task_created", task_id, created_by or "", title)
-        return {"ok": True, "id": task_id, "status": "open",
+            if assignee == "auto":
+                self._event("task_ready_unassigned", task_id, "",
+                            warning if unavailable else
+                            "no worker registered; awaiting worker registration")
+            elif unavailable:
+                self._event("task_auto_assignment_warning", task_id, "",
+                            "no available worker; assigned least-loaded registered worker")
+        result = {"ok": True, "id": task_id, "status": "open",
                 "assignee": assignee, "after": after, "pinned": pin,
                 "reviewer": reviewer, "merged": False}
+        if duplicate_in_review is not None:
+            result["warning"] = "same title exists in review; a separate task was created"
+            result["duplicate_in_review"] = duplicate_in_review
+        return result
 
     def list_tasks(self, status=None, job=None):
         if status and status not in TASK_STATUSES:
@@ -259,7 +315,14 @@ class Office:
                 raise ApiError(409, f"việc #{task_id} đang chờ task "
                                     f"#{task['after_task_id']} hoàn tất")
             if task["assignee"] == "auto":
-                assignee = self._auto_assignee((task["reviewer"],))
+                try:
+                    assignee, unavailable = self._auto_assignee((task["reviewer"],))
+                except ApiError as error:
+                    self._event("task_ready_unassigned", task_id, "", error.message)
+                    raise
+                if unavailable:
+                    self._event("task_auto_assignment_warning", task_id, "",
+                                "no available worker; assigned least-loaded registered worker")
                 self.db.execute(
                     "UPDATE tasks SET assignee=?,updated_at=? WHERE id=?",
                     (assignee, now_iso(), task_id))
@@ -291,6 +354,8 @@ class Office:
             task = self._task(task_id)
             if task["status"] not in ("open", "blocked"):
                 raise ApiError(409, f"không thể đổi assignee khi task đang {task['status']}")
+            if agent != "auto" and agent == task["reviewer"]:
+                raise ApiError(409, "assignee phải khác reviewer độc lập")
             dependency = after if set_after else task["after_task_id"]
             if dependency is not None:
                 if dependency >= task_id:
@@ -300,7 +365,15 @@ class Office:
                 parent = None
             resolved = agent
             if agent == "auto" and (parent is None or parent["status"] == "done"):
-                resolved = self._auto_assignee((task["reviewer"],))
+                try:
+                    resolved, unavailable = self._auto_assignee((task["reviewer"],))
+                except ApiError as error:
+                    resolved = "auto"
+                    self._event("task_ready_unassigned", task_id, "", error.message)
+                else:
+                    if unavailable:
+                        self._event("task_auto_assignment_warning", task_id, "",
+                                    "no available worker; assigned least-loaded registered worker")
             self.db.execute(
                 "UPDATE tasks SET assignee=?,pinned=?,after_task_id=?,updated_at=? WHERE id=?",
                 (resolved, int(pin), dependency, now_iso(), task_id))
@@ -314,6 +387,9 @@ class Office:
             raise ApiError(400, f"status báo cáo phải thuộc {REPORT_STATUSES}")
         with self.lock, self.db:
             task = self._task(task_id)
+            if task["status"] in ("done", "cancelled") and status not in (
+                    "done", "cancelled"):
+                raise ApiError(409, f"không thể thay đổi task đã {task['status']}")
             if status in ("done", "cancelled") and agent not in self.lead_ids:
                 raise ApiError(403, "chỉ điều phối (LEAD) mới đóng done/hủy việc; "
                                     "nhân viên báo review chờ duyệt")
@@ -338,6 +414,8 @@ class Office:
             self._event(f"task_{status}", task_id, agent, (result or "")[:200])
             if status == "done":
                 self._assign_ready_auto_tasks(task_id)
+            elif status == "open":
+                self._assign_ready_auto_tasks()
         return {"ok": True, "id": task_id, "status": status}
 
     def review_task(self, task_id, agent, decision, result):
@@ -452,13 +530,16 @@ class Office:
     def events_since(self, since, agent=None):
         with self.lock:
             rows = self.db.execute(
-                "SELECT e.*, t.assignee AS task_assignee FROM events e "
+                "SELECT e.*, t.assignee AS task_assignee, "
+                "t.reviewer AS task_reviewer FROM events e "
                 "LEFT JOIN tasks t ON t.id=e.task_id WHERE e.id>? ORDER BY e.id",
                 (since,)).fetchall()
         events = [dict(r) for r in rows]
         if agent:  # chỉ sự kiện liên quan tới mình hoặc không gắn việc cụ thể
             events = [e for e in events
-                      if e["task_assignee"] in (None, "", agent) or e["agent"] == agent]
+                      if e["task_assignee"] in (None, "", agent)
+                      or e["task_reviewer"] == agent or e["agent"] == agent
+                      or agent in self.lead_ids]
         last = events[-1]["id"] if events else since
         return {"events": events, "last_id": last}
 

@@ -47,11 +47,16 @@ quyền của nó) không vào dây chuyền thường.
    `pin: true` để giữ assignee đã chọn; `assignee: auto` tự chọn worker
    có ít task `open`/`doing` nhất (hòa thì theo ID). Task `after: <id>`
    chỉ claim được khi task phụ thuộc `done`; nếu assignee là `auto`, hệ
-   thống gán worker tại thời điểm phụ thuộc sẵn sàng.
+   thống gán worker tại thời điểm phụ thuộc sẵn sàng. Ưu tiên worker
+   không `resting`/`offline`, heartbeat còn mới; nếu tất cả đều nghỉ,
+   hệ thống gán người ít việc nhất kèm cảnh báo, chưa có worker thì để
+   `auto` và phát cảnh báo chờ đăng ký.
    Việc băm nhỏ được thì chia song song không chồng file.
    Tạo trùng title chuẩn hóa chỉ nối detail `[Bổ sung]` vào task chưa
    nộp (`open`/`doing`/`blocked`); title khác tạo task riêng. Muốn tạo
-   task riêng cùng title phải gửi `force: true`.
+   task riêng cùng title phải gửi `force: true`. Nếu trùng task `blocked`,
+   nối bổ sung rồi mở lại chính task đó; task cùng title đang `review`
+   không gộp mà trả cảnh báo cùng ID task đang review.
 3. Checkpoint đầu tiên ghi trong SPEC (sản phẩm trung gian, mốc 20–30
    phút cho việc dài): quá mốc im lặng → LEAD ping/chuyển người ngay.
    Chuyển người làm thì cập nhật hoặc hủy (`cancelled`) task cũ trong

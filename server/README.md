@@ -34,12 +34,17 @@ miễn giữ đúng hợp đồng API dưới đây.
   (chuyển người làm thì lead hủy task cũ, tránh trùng task).
 - Title được chuẩn hóa Unicode, khoảng trắng và chữ hoa/thường để chống
   trùng. Nếu cùng title còn `open`/`doing`/`blocked`, detail bổ sung được
-  nối vào đúng task chưa nộp; không tự gộp task đã nộp hoặc tiêu đề khác.
-  `force: true` tạo task độc lập cùng title. Assignee `auto` chọn worker
-  có ít task `open`/`doing` nhất, không tính lead; task `after` chờ trước
-  khi claim và chỉ được tự gán khi dependency hoàn tất. Nếu chưa có worker
-  đăng ký, task giữ trạng thái auto và phát event cảnh báo tới khi worker
-  đăng ký.
+  nối vào đúng task chưa nộp; nếu task bị `blocked`, phần bổ sung được
+  ghi kèm nhãn `[Bổ sung]` và task cũ tự mở lại `open`. Task cùng title
+  đang `review` không bị gộp; tạo task riêng và trả `warning` cùng
+  `duplicate_in_review`. `force: true` tạo task độc lập cùng title.
+  Assignee `auto` chọn worker không phải lead/reviewer, ưu tiên agent
+  không `resting`/`offline`, heartbeat trong 15 phút và có ít task
+  `open`/`doing` nhất. Nếu mọi worker đang nghỉ/offline, vẫn chọn người
+  có tải thấp nhất kèm event cảnh báo; nếu chưa có worker đủ điều kiện,
+  giữ `assignee="auto"` và phát `task_ready_unassigned` tới khi worker
+  đăng ký. Task `after` chờ trước khi claim và chỉ được tự gán khi
+  dependency hoàn tất.
 - Chỉ lead đổi assignee qua endpoint `assign`; `pin: true` lưu lựa chọn
   assignee tường minh. Lead mở lại task `blocked` ngay trên task cũ bằng
   report `open`; mọi quyết định review vẫn ghi trong cùng task, không tạo
@@ -49,6 +54,10 @@ miễn giữ đúng hợp đồng API dưới đây.
   `review` sẽ mở vòng xét mới. `approved` giữ task ở `review`; chỉ LEAD
   kiểm chứng độc lập và chuyển `done`. Các trường `reviewer`,
   `review_decision`, `review_result` luôn nằm trên bản ghi task đó.
+- `assign` từ chối gán assignee trùng reviewer; event của task được gửi
+  đến cả assignee lẫn reviewer để long-poll đánh thức đúng vai. Task
+  `done`/`cancelled` không bị worker ghi đè bằng báo cáo `review`/
+  `blocked`.
 - Mọi thay đổi ghi activity log tăng dần để long-poll dựa vào.
 - File API chặn đường dẫn thoát khỏi kho (`..`), ghi kèm tên agent,
   thời điểm cập nhật và SHA-256; danh sách chỉ bao gồm file nằm trong kho.
