@@ -4,10 +4,13 @@
 
 1. Người làm không tự duyệt việc của mình: Coder, Reviewer, Tester là
    các phiên/người khác nhau.
-2. SPEC đóng băng sau khi chốt: muốn đổi phạm vi/interface phải qua LEAD
+2. **Một việc, một task**: mỗi task có một kết quả và tiêu chí nghiệm thu
+   riêng. Việc độc lập tạo task riêng; chỉ nối các task phụ thuộc theo
+   thứ tự bằng cùng mã `job`.
+3. SPEC đóng băng sau khi chốt: muốn đổi phạm vi/interface phải qua LEAD
    (và chủ nhà nếu đổi kết quả/số liệu), ghi lý do vào SPEC, không sửa
    lặng lẽ.
-3. Bàn giao bằng file trong kho chung, không bằng trí nhớ chat:
+4. Bàn giao bằng file trong kho chung, không bằng trí nhớ chat:
    `01_SPEC.md` → sản phẩm → `03_REVIEW_STATUS.md`
    (+ `03_REVIEW_FEEDBACK.md` nếu REJECTED) → `04_TEST_REPORT.md`,
    đặt trong `work/<coder>/task-<id>/`.
@@ -40,8 +43,20 @@ quyền của nó) không vào dây chuyền thường.
 
 1. Không có `01_SPEC.md` (hoặc SPEC 3 dòng ở mức gọn) → không bắt đầu.
 2. Giao người đang rảnh trước; không chồng việc mới lên người đang
-   `doing` chưa xong trừ khi chủ nhà chỉ định đích danh. Việc băm nhỏ
-   được thì chia song song không chồng file.
+   `doing` chưa xong trừ khi chủ nhà chỉ định đích danh. Có thể ghim
+   `pin: true` để giữ assignee đã chọn; `assignee: auto` tự chọn worker
+   có ít task `open`/`doing` nhất (hòa thì theo ID). Task `after: <id>`
+   chỉ claim được khi task phụ thuộc `done`; nếu assignee là `auto`, hệ
+   thống gán worker tại thời điểm phụ thuộc sẵn sàng. Ưu tiên worker
+   không `resting`/`offline`, heartbeat còn mới; nếu tất cả đều nghỉ,
+   hệ thống gán người ít việc nhất kèm cảnh báo, chưa có worker thì để
+   `auto` và phát cảnh báo chờ đăng ký.
+   Việc băm nhỏ được thì chia song song không chồng file.
+   Tạo trùng title chuẩn hóa chỉ nối detail `[Bổ sung]` vào task chưa
+   nộp (`open`/`doing`/`blocked`); title khác tạo task riêng. Muốn tạo
+   task riêng cùng title phải gửi `force: true`. Nếu trùng task `blocked`,
+   nối bổ sung rồi mở lại chính task đó; task cùng title đang `review`
+   không gộp mà trả cảnh báo cùng ID task đang review.
 3. Checkpoint đầu tiên ghi trong SPEC (sản phẩm trung gian, mốc 20–30
    phút cho việc dài): quá mốc im lặng → LEAD ping/chuyển người ngay.
    Chuyển người làm thì cập nhật hoặc hủy (`cancelled`) task cũ trong
@@ -55,8 +70,14 @@ quyền của nó) không vào dây chuyền thường.
 7. Lỗi xác thực/quota của một vai → dừng người đó ngay, không retry
    (tránh khóa tài khoản), LEAD gán vai cho người rảnh khác và ghi vào
    task.
-8. Nhân viên nộp `review` là LEAD duyệt ngay, không để chờ lâu; xong
-   việc nhân viên ping LEAD kèm tóm tắt, đường dẫn sản phẩm, quota.
+8. Nhân viên nộp `review` là LEAD duyệt ngay, không để chờ lâu. Reviewer
+   độc lập ghi `APPROVED`/`REJECTED` và bằng chứng ngay trong cùng task;
+   không tạo task ping/duyệt riêng. LEAD ghi quyết định cuối và bằng
+   chứng trong cùng task; chấp thuận thì LEAD báo `done` kèm kết quả
+   kiểm chứng. Task `blocked` được LEAD mở lại bằng `open` sau khi ghi
+   cách gỡ kẹt, không tạo task thay thế chỉ để tiếp tục. Không dùng chat
+   thay cho quyết định trong task. Nhân viên ping LEAD bằng task, kèm
+   tóm tắt, đường dẫn sản phẩm và quota.
 9. Task và nhật ký viết rõ ràng, đúng chính tả (văn phòng tiếng Việt:
    có dấu đầy đủ).
 

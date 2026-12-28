@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.6.2
+- Sửa hợp đồng auto-assignment: chờ worker khi chưa đăng ký, ưu tiên
+  worker khả dụng, cảnh báo khi fallback sang worker đang nghỉ và tự gán
+  lại task phụ thuộc khi sẵn sàng.
+- Chống gộp task `blocked` mà không mở lại, cảnh báo task trùng đang
+  `review`, chặn gán assignee trùng reviewer và bảo vệ task terminal.
+- Long-poll gửi event đến reviewer; hook mẫu đánh thức reviewer cho task
+  `review`. Bổ sung chi tiết đặc tả dashboard theo vai trò và trạng thái.
+- Cần làm tay khi nâng cấp: không có.
+
+## v0.6.1
+- Server hỗ trợ giao `auto` theo tải thấp nhất, dependency `after`, ghim
+  assignee, chống trùng title có `force` và mở lại `blocked` trên task cũ.
+- Reviewer độc lập ghi `approved`/`rejected` trên cùng task; task bị
+  reject quay về `doing`, còn LEAD giữ quyền kết luận `done`.
+- Hoàn thiện đặc tả dashboard Agent/Task/Job, dock mobile, trạng thái
+  review và nút Gọi điều phối đặt cạnh thông tin người giữ/kẹt.
+- Cần làm tay khi nâng cấp: không có.
+
+## v0.6.0
+- Quy trình ghi rõ một việc/một task; chỉ gom các task phụ thuộc theo
+  thứ tự trong cùng `job`. Worker làm theo một task đã claim và gửi
+  `review` trên task đó.
+- Lead ghi quyết định và bằng chứng duyệt trong cùng task; chỉ lead
+  chuyển `done` sau khi kiểm chứng.
+- Đặc tả dashboard thêm nút Gọi điều phối: tạo một task giao cho ID lead
+  cấu hình, chống gửi trùng, hiển thị lỗi API và trạng thái task.
+- Cần làm tay khi nâng cấp: không có.
+
 ## v0.5.0
 - Thêm `project-root.example/_ai/`: bộ khung tổng quát cho RULES,
   DECISIONS, ARCHITECTURE, AGENT-BOOT theo vai trò, MANIFEST, checkpoint,

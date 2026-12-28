@@ -19,6 +19,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,7 +27,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{1,31}$")
 TASK_STATUSES = ("open", "doing", "review", "blocked", "done", "cancelled")
-REPORT_STATUSES = ("review", "blocked", "done", "cancelled")
+REPORT_STATUSES = ("review", "blocked", "open", "done", "cancelled")
 
 
 def now_iso():
@@ -54,7 +55,10 @@ class Office:
               id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
               detail TEXT NOT NULL DEFAULT '', assignee TEXT NOT NULL DEFAULT '',
               created_by TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',
-              result TEXT NOT NULL DEFAULT '', job TEXT NOT NULL DEFAULT '',
+              result TEXT NOT NULL DEFAULT '', reviewer TEXT NOT NULL DEFAULT '',
+              review_decision TEXT NOT NULL DEFAULT '',
+              review_result TEXT NOT NULL DEFAULT '', job TEXT NOT NULL DEFAULT '',
+              after_task_id INTEGER, pinned INTEGER NOT NULL DEFAULT 0,
               created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS context(
               key TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
@@ -73,6 +77,20 @@ class Office:
             if "job" not in cols:
                 self.db.execute(
                     "ALTER TABLE tasks ADD COLUMN job TEXT NOT NULL DEFAULT ''")
+            if "after_task_id" not in cols:
+                self.db.execute("ALTER TABLE tasks ADD COLUMN after_task_id INTEGER")
+            if "pinned" not in cols:
+                self.db.execute(
+                    "ALTER TABLE tasks ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+            if "reviewer" not in cols:
+                self.db.execute(
+                    "ALTER TABLE tasks ADD COLUMN reviewer TEXT NOT NULL DEFAULT ''")
+            if "review_decision" not in cols:
+                self.db.execute(
+                    "ALTER TABLE tasks ADD COLUMN review_decision TEXT NOT NULL DEFAULT ''")
+            if "review_result" not in cols:
+                self.db.execute(
+                    "ALTER TABLE tasks ADD COLUMN review_result TEXT NOT NULL DEFAULT ''")
 
     def _event(self, type_, task_id=None, agent="", detail=""):
         self.db.execute(
@@ -88,6 +106,7 @@ class Office:
                 "INSERT INTO agents(name,kind,created_at,last_seen) VALUES(?,?,?,?) "
                 "ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,last_seen=excluded.last_seen",
                 (name, kind or "", now_iso(), now_iso()))
+            self._assign_ready_auto_tasks()
         return {"ok": True, "name": name}
 
     def heartbeat(self, name, status, note, quota):
@@ -111,18 +130,159 @@ class Office:
         return {"agents": [dict(r) for r in rows]}
 
     # ---- tasks ----
-    def create_task(self, title, detail, assignee, created_by, job=""):
+    @staticmethod
+    def _normalized_title(title):
+        return " ".join(unicodedata.normalize("NFC", title).casefold().split())
+
+    def _auto_assignee(self, exclude=()):
+        agents = self.db.execute(
+            "SELECT name,status,last_seen FROM agents ORDER BY name").fetchall()
+        candidates = [row for row in agents
+                      if row["name"] not in self.lead_ids
+                      and row["name"] not in exclude]
+        if not candidates:
+            raise ApiError(409, "không có worker đã đăng ký để giao assignee=auto")
+        cutoff = datetime.now(timezone.utc).timestamp() - 15 * 60
+        available = []
+        for row in candidates:
+            try:
+                last_seen = datetime.fromisoformat(row["last_seen"]).timestamp()
+            except (TypeError, ValueError):
+                last_seen = 0
+            if (row["status"].casefold() not in ("resting", "offline")
+                    and last_seen >= cutoff):
+                available.append(row)
+        candidates = available or candidates
+        loads = {}
+        for row in candidates:
+            name = row["name"]
+            loads[name] = self.db.execute(
+                "SELECT COUNT(*) FROM tasks WHERE assignee=? AND status IN ('open','doing')",
+                (name,)).fetchone()[0]
+        assignee = min(loads, key=lambda name: (loads[name], name))
+        return assignee, not bool(available)
+
+    def _dependency_done(self, task):
+        if task["after_task_id"] is None:
+            return True
+        parent = self.db.execute(
+            "SELECT status FROM tasks WHERE id=?", (task["after_task_id"],)).fetchone()
+        return parent is not None and parent["status"] == "done"
+
+    def _assign_ready_auto_tasks(self, after_task_id=None):
+        query = (
+            "SELECT * FROM tasks WHERE assignee='auto' AND status='open' "
+            "AND (after_task_id IS NULL OR after_task_id IN "
+            "(SELECT id FROM tasks WHERE status='done'))")
+        params = ()
+        if after_task_id is not None:
+            query += " AND after_task_id=?"
+            params = (after_task_id,)
+        rows = self.db.execute(query + " ORDER BY id", params).fetchall()
+        for task in rows:
+            try:
+                assignee, unavailable = self._auto_assignee((task["reviewer"],))
+            except ApiError as error:
+                self._event("task_ready_unassigned", task["id"], "",
+                            error.message)
+                continue
+            if unavailable:
+                self._event("task_auto_assignment_warning", task["id"], "",
+                            "no available worker; assigned least-loaded registered worker")
+            self.db.execute(
+                "UPDATE tasks SET assignee=?,updated_at=? WHERE id=?",
+                (assignee, now_iso(), task["id"]))
+            self._event("task_assigned", task["id"], assignee,
+                        "auto assignment after dependency ready")
+
+    def create_task(self, title, detail, assignee, created_by, job="",
+                    after=None, force=False, pin=False, reviewer=""):
         if not (title or "").strip():
             raise ApiError(400, "thiếu title")
+        if not isinstance(force, bool) or not isinstance(pin, bool):
+            raise ApiError(400, "force và pin phải là boolean")
+        if pin and (not assignee or assignee == "auto"):
+            raise ApiError(400, "pin cần một assignee cụ thể")
+        if reviewer and (not AGENT_ID_RE.match(reviewer)
+                         or reviewer in (assignee, created_by)):
+            raise ApiError(400, "reviewer không hợp lệ hoặc trùng người làm/người giao")
+        if after is not None and (isinstance(after, bool) or not isinstance(after, int)
+                                  or after < 1):
+            raise ApiError(400, "after phải là ID task dương")
         with self.lock, self.db:
+            parent = self._task(after) if after is not None else None
+            duplicate_in_review = None
+            if not force:
+                rows = self.db.execute(
+                    "SELECT * FROM tasks WHERE status IN ('open','doing','blocked') "
+                    "ORDER BY id").fetchall()
+                normalized = self._normalized_title(title.strip())
+                duplicate = next((row for row in rows
+                                  if self._normalized_title(row["title"]) == normalized), None)
+                if duplicate:
+                    old_detail = duplicate["detail"]
+                    addition = (detail or "").strip()
+                    if duplicate["status"] == "blocked" and not addition:
+                        addition = "Yêu cầu trùng được nhận; mở lại để tiếp tục xử lý."
+                    if addition:
+                        joined = (old_detail.rstrip() + "\n\n[Bổ sung]\n" + addition
+                                  if old_detail.strip() else addition)
+                        self.db.execute(
+                            "UPDATE tasks SET detail=?,updated_at=? WHERE id=?",
+                            (joined, now_iso(), duplicate["id"]))
+                        self._event("task_detail_appended", duplicate["id"],
+                                    created_by or "", addition[:200])
+                    status = duplicate["status"]
+                    if status == "blocked":
+                        self.db.execute(
+                            "UPDATE tasks SET status='open',updated_at=? WHERE id=?",
+                            (now_iso(), duplicate["id"]))
+                        self._event("task_open", duplicate["id"], created_by or "",
+                                    "reopened after duplicate request")
+                        status = "open"
+                    return {"ok": True, "id": duplicate["id"],
+                            "status": status, "merged": True}
+                review_rows = self.db.execute(
+                    "SELECT id,title FROM tasks WHERE status='review' ORDER BY id"
+                ).fetchall()
+                duplicate_in_review = next(
+                    (row["id"] for row in review_rows
+                     if self._normalized_title(row["title"])
+                     == self._normalized_title(title.strip())), None)
+            assignee = assignee or ""
+            unavailable = False
+            if assignee == "auto" and (parent is None or parent["status"] == "done"):
+                try:
+                    assignee, unavailable = self._auto_assignee((reviewer,))
+                except ApiError as error:
+                    assignee = "auto"
+                    unavailable = True
+                    warning = error.message
+                else:
+                    warning = ("no available worker; assigned least-loaded "
+                               "registered worker" if unavailable else "")
             cur = self.db.execute(
-                "INSERT INTO tasks(title,detail,assignee,created_by,job,created_at,updated_at) "
-                "VALUES(?,?,?,?,?,?,?)",
-                (title, detail or "", assignee or "", created_by or "",
-                 job or "", now_iso(), now_iso()))
+                "INSERT INTO tasks(title,detail,assignee,created_by,reviewer,job,"
+                "after_task_id,pinned,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (title.strip(), detail or "", assignee, created_by or "",
+                 reviewer, job or "", after, int(pin), now_iso(), now_iso()))
             task_id = cur.lastrowid
             self._event("task_created", task_id, created_by or "", title)
-        return {"ok": True, "id": task_id, "status": "open"}
+            if assignee == "auto":
+                self._event("task_ready_unassigned", task_id, "",
+                            warning if unavailable else
+                            "no worker registered; awaiting worker registration")
+            elif unavailable:
+                self._event("task_auto_assignment_warning", task_id, "",
+                            "no available worker; assigned least-loaded registered worker")
+        result = {"ok": True, "id": task_id, "status": "open",
+                "assignee": assignee, "after": after, "pinned": pin,
+                "reviewer": reviewer, "merged": False}
+        if duplicate_in_review is not None:
+            result["warning"] = "same title exists in review; a separate task was created"
+            result["duplicate_in_review"] = duplicate_in_review
+        return result
 
     def list_tasks(self, status=None, job=None):
         if status and status not in TASK_STATUSES:
@@ -151,6 +311,23 @@ class Office:
             raise ApiError(400, "agent không hợp lệ")
         with self.lock, self.db:
             task = self._task(task_id)
+            if not self._dependency_done(task):
+                raise ApiError(409, f"việc #{task_id} đang chờ task "
+                                    f"#{task['after_task_id']} hoàn tất")
+            if task["assignee"] == "auto":
+                try:
+                    assignee, unavailable = self._auto_assignee((task["reviewer"],))
+                except ApiError as error:
+                    self._event("task_ready_unassigned", task_id, "", error.message)
+                    raise
+                if unavailable:
+                    self._event("task_auto_assignment_warning", task_id, "",
+                                "no available worker; assigned least-loaded registered worker")
+                self.db.execute(
+                    "UPDATE tasks SET assignee=?,updated_at=? WHERE id=?",
+                    (assignee, now_iso(), task_id))
+                self._event("task_assigned", task_id, assignee, "auto assignment on claim")
+                task = self._task(task_id)
             if task["assignee"] and task["assignee"] != agent:
                 raise ApiError(403, f"việc #{task_id} giao cho {task['assignee']}, "
                                     f"không phải {agent}")
@@ -162,22 +339,103 @@ class Office:
             self._event("task_claimed", task_id, agent)
         return {"ok": True, "id": task_id, "status": "doing", "assignee": agent}
 
+    def assign_task(self, task_id, agent, lead, pin=False, after=None,
+                    set_after=False):
+        if lead not in self.lead_ids:
+            raise ApiError(403, "chỉ điều phối (LEAD) mới đổi người nhận")
+        if not AGENT_ID_RE.match(agent or "") and agent != "auto":
+            raise ApiError(400, "assignee không hợp lệ")
+        if not isinstance(pin, bool) or (pin and agent == "auto"):
+            raise ApiError(400, "pin phải là boolean và cần assignee cụ thể")
+        if set_after and after is not None and (
+                isinstance(after, bool) or not isinstance(after, int) or after < 1):
+            raise ApiError(400, "after phải là ID task dương hoặc null")
+        with self.lock, self.db:
+            task = self._task(task_id)
+            if task["status"] not in ("open", "blocked"):
+                raise ApiError(409, f"không thể đổi assignee khi task đang {task['status']}")
+            if agent != "auto" and agent == task["reviewer"]:
+                raise ApiError(409, "assignee phải khác reviewer độc lập")
+            dependency = after if set_after else task["after_task_id"]
+            if dependency is not None:
+                if dependency >= task_id:
+                    raise ApiError(400, "after phải trỏ tới task có ID nhỏ hơn")
+                parent = self._task(dependency)
+            else:
+                parent = None
+            resolved = agent
+            if agent == "auto" and (parent is None or parent["status"] == "done"):
+                try:
+                    resolved, unavailable = self._auto_assignee((task["reviewer"],))
+                except ApiError as error:
+                    resolved = "auto"
+                    self._event("task_ready_unassigned", task_id, "", error.message)
+                else:
+                    if unavailable:
+                        self._event("task_auto_assignment_warning", task_id, "",
+                                    "no available worker; assigned least-loaded registered worker")
+            self.db.execute(
+                "UPDATE tasks SET assignee=?,pinned=?,after_task_id=?,updated_at=? WHERE id=?",
+                (resolved, int(pin), dependency, now_iso(), task_id))
+            self._event("task_assigned", task_id, lead,
+                        f"assignee={resolved}; pinned={pin}; after={dependency}")
+        return {"ok": True, "id": task_id, "assignee": resolved,
+                "pinned": pin, "after": dependency}
+
     def report(self, task_id, agent, status, result):
         if status not in REPORT_STATUSES:
             raise ApiError(400, f"status báo cáo phải thuộc {REPORT_STATUSES}")
         with self.lock, self.db:
             task = self._task(task_id)
+            if task["status"] in ("done", "cancelled") and status not in (
+                    "done", "cancelled"):
+                raise ApiError(409, f"không thể thay đổi task đã {task['status']}")
             if status in ("done", "cancelled") and agent not in self.lead_ids:
                 raise ApiError(403, "chỉ điều phối (LEAD) mới đóng done/hủy việc; "
                                     "nhân viên báo review chờ duyệt")
-            if status not in ("done", "cancelled") and task["assignee"] != agent:
+            if (status == "done" and task["reviewer"]
+                    and task["review_decision"] != "approved"):
+                raise ApiError(409, "task cần reviewer được giao duyệt approved trước")
+            if status == "open" and (
+                    agent not in self.lead_ids or task["status"] != "blocked"):
+                raise ApiError(403, "chỉ điều phối mới mở lại task đang blocked")
+            if status not in ("done", "cancelled", "open") and task["assignee"] != agent:
                 raise ApiError(403, f"việc #{task_id} giao cho {task['assignee']}, "
                                     f"không phải {agent}")
-            self.db.execute(
-                "UPDATE tasks SET status=?,result=?,updated_at=? WHERE id=?",
-                (status, result or "", now_iso(), task_id))
+            if status == "review":
+                self.db.execute(
+                    "UPDATE tasks SET status=?,result=?,review_decision='',"
+                    "review_result='',updated_at=? WHERE id=?",
+                    (status, result or "", now_iso(), task_id))
+            else:
+                self.db.execute(
+                    "UPDATE tasks SET status=?,result=?,updated_at=? WHERE id=?",
+                    (status, result or "", now_iso(), task_id))
             self._event(f"task_{status}", task_id, agent, (result or "")[:200])
+            if status == "done":
+                self._assign_ready_auto_tasks(task_id)
+            elif status == "open":
+                self._assign_ready_auto_tasks()
         return {"ok": True, "id": task_id, "status": status}
+
+    def review_task(self, task_id, agent, decision, result):
+        if decision not in ("approved", "rejected"):
+            raise ApiError(400, "decision phải là approved hoặc rejected")
+        with self.lock, self.db:
+            task = self._task(task_id)
+            if task["reviewer"] != agent or not agent:
+                raise ApiError(403, "chỉ reviewer được giao mới ghi quyết định review")
+            if task["status"] != "review":
+                raise ApiError(409, f"task #{task_id} chưa ở trạng thái review")
+            status = "review" if decision == "approved" else "doing"
+            self.db.execute(
+                "UPDATE tasks SET status=?,review_decision=?,review_result=?,"
+                "updated_at=? WHERE id=?",
+                (status, decision, result or "", now_iso(), task_id))
+            self._event(f"task_review_{decision}", task_id, agent,
+                        (result or "")[:200])
+        return {"ok": True, "id": task_id, "status": status,
+                "decision": decision}
 
     # ---- context ----
     def list_context(self):
@@ -272,13 +530,16 @@ class Office:
     def events_since(self, since, agent=None):
         with self.lock:
             rows = self.db.execute(
-                "SELECT e.*, t.assignee AS task_assignee FROM events e "
+                "SELECT e.*, t.assignee AS task_assignee, "
+                "t.reviewer AS task_reviewer FROM events e "
                 "LEFT JOIN tasks t ON t.id=e.task_id WHERE e.id>? ORDER BY e.id",
                 (since,)).fetchall()
         events = [dict(r) for r in rows]
         if agent:  # chỉ sự kiện liên quan tới mình hoặc không gắn việc cụ thể
             events = [e for e in events
-                      if e["task_assignee"] in (None, "", agent) or e["agent"] == agent]
+                      if e["task_assignee"] in (None, "", agent)
+                      or e["task_reviewer"] == agent or e["agent"] == agent
+                      or agent in self.lead_ids]
         last = events[-1]["id"] if events else since
         return {"events": events, "last_id": last}
 
@@ -344,14 +605,26 @@ def make_handler(office):
                         query.get("status"), query.get("job")))
                 if method == "POST" and path == "/api/tasks":
                     b = self._json_body()
-                    return self._send(201, office.create_task(
+                    result = office.create_task(
                         b.get("title"), b.get("detail"), b.get("assignee"),
-                        b.get("created_by"), b.get("job")))
-                m = re.match(r"^/api/tasks/(\d+)/(claim|report)$", path)
+                        b.get("created_by"), b.get("job"), b.get("after"),
+                        b.get("force", False), b.get("pin", False),
+                        b.get("reviewer", ""))
+                    return self._send(200 if result["merged"] else 201, result)
+                m = re.match(r"^/api/tasks/(\d+)/(claim|report|assign|review)$", path)
                 if method == "POST" and m:
                     b = self._json_body()
                     if m.group(2) == "claim":
                         return self._send(200, office.claim(int(m.group(1)), b.get("agent")))
+                    if m.group(2) == "review":
+                        return self._send(200, office.review_task(
+                            int(m.group(1)), b.get("agent"), b.get("decision"),
+                            b.get("result")))
+                    if m.group(2) == "assign":
+                        return self._send(200, office.assign_task(
+                            int(m.group(1)), b.get("assignee"), b.get("agent"),
+                            b.get("pin", False), b.get("after"),
+                            "after" in b))
                     return self._send(200, office.report(
                         int(m.group(1)), b.get("agent"), b.get("status"), b.get("result")))
                 if method == "GET" and path == "/api/context":

@@ -9,9 +9,9 @@
 #   OFFICE_PROXY     (tùy chọn) Egress proxy có cổng tunnel cho tailnet
 #   STATE_DIR        (tùy chọn) Thư mục lưu state của hook
 #
-# Đầu ra: một dòng JSON. {"wake":true,"tasks":[...]} khi có việc open
-# mới giao cho AGENT_NAME, ngược lại {"wake":false}. Lớp hook của Muse
-# đọc dòng này để đánh thức nhân viên kèm payload việc.
+# Đầu ra: một dòng JSON. Đánh thức worker cho task open giao đúng agent,
+# hoặc đánh thức reviewer cho task review giao đúng reviewer; ngược lại
+# {"wake":false}. Lớp hook của Muse đọc payload task để đánh thức agent.
 # Yêu cầu: bash, curl, jq.
 set -euo pipefail
 
@@ -84,15 +84,15 @@ fi
 now="$(date +%s)"
 
 need_count="$(printf '%s' "$events_response" | jq '(.need // []) | length')"
-has_task_create="$(printf '%s' "$events_response" | jq \
-  '[.events[]? | select(.action == "task.create")] | length')"
+has_task_activity="$(printf '%s' "$events_response" | jq \
+  '[.events[]? | select((.type // .action // "") | startswith("task_"))] | length')"
 new_last_id="$(printf '%s' "$events_response" | jq \
   --argjson old "$last_id" '[($old), (.last_id // 0), (.events[]?.id // 0)] | max')"
 printf '%s' "$new_last_id" > "$last_id_file"
 
 # Rà soát bảng việc mỗi 300 giây, và ngay khi long-poll báo need hoặc
-# có task.create, để không sót việc nếu long-poll đứt.
-if (( need_count == 0 && has_task_create == 0 \
+# có event task, để không sót việc nếu long-poll đứt.
+if (( need_count == 0 && has_task_activity == 0 \
   && now - $(read_epoch "$sweep_file") < 300 )); then
   printf '{"wake":false,"agent":"%s","last_id":%s}\n' "$AGENT_NAME" "$new_last_id"
   exit 0
@@ -104,8 +104,8 @@ if ! tasks="$(fetch_tasks)"; then
 fi
 printf '%s' "$now" > "$sweep_file"
 
-# Đánh thức việc open mới; việc vẫn open sau 600 giây chưa claim thì
-# đánh thức lại để không bị quên im lặng.
+# Đánh thức việc open mới giao cho worker; đánh thức task review giao
+# cho reviewer. Việc chưa xử lý được nhắc lại sau 600 giây.
 seen_json='{}'
 if [[ -f "$seen_file" ]]; then
   seen_json="$(cat "$seen_file" 2>/dev/null || echo '{}')"
@@ -113,15 +113,17 @@ fi
 wake_json="$(printf '%s' "$tasks" | jq -c \
   --arg agent "$AGENT_NAME" --argjson seen "$seen_json" --argjson now "$now" \
   '[.tasks[]
-    | select(.assignee == $agent and .status == "open")
-    | select(($seen[(.id | tostring)] // 0) == 0
-             or ($now - ($seen[(.id | tostring)] // 0)) >= 600)
-    | {id, title, created_by, created_at}]')"
+    | select((.assignee == $agent and .status == "open")
+             or (.reviewer == $agent and .status == "review"))
+    | select(($seen[((.id | tostring) + ":" + .status)] // 0) == 0
+             or ($now - ($seen[((.id | tostring) + ":" + .status)] // 0)) >= 600)
+    | {id, title, created_by, created_at, status, reviewer,
+       review_decision, review_result}]')"
 
 if [[ "$(printf '%s' "$wake_json" | jq 'length')" -gt 0 ]]; then
   printf '%s' "$seen_json" | jq -c \
     --argjson wake "$wake_json" --argjson now "$now" \
-    'reduce $wake[] as $t (.; .[($t.id | tostring)] = $now)' > "$seen_file"
+    'reduce $wake[] as $t (.; .[(($t.id | tostring) + ":" + $t.status)] = $now)' > "$seen_file"
   printf '%s' "$wake_json" | jq -c \
     --arg agent "$AGENT_NAME" --argjson last_id "$new_last_id" \
     '{wake: true, agent: $agent, tasks: ., last_id: $last_id}'
